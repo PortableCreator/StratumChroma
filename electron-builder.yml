@@ -1,0 +1,26 @@
+appId: dev.stratumchroma.app
+productName: StratumChroma
+directories:
+  output: release
+  buildResources: build
+files:
+  - dist/**/*
+  - dist-electron/**/*
+  - package.json
+win:
+  target:
+    - target: appx
+      arch: [x64]
+  artifactName: ${productName}-${version}-${arch}.${ext}
+# Microsoft Store (MSIX). The Store signs the package, so no certificate here.
+# identityName, publisher and publisherDisplayName must be the values from
+# Partner Center > Product identity, or the upload is rejected. The package
+# family name (PortableCreator.StratumChroma_9rvce3pphwadc) follows from these.
+appx:
+  applicationId: StratumChroma
+  displayName: StratumChroma
+  identityName: PortableCreator.StratumChroma
+  publisher: CN=0D5B4605-CE53-4469-B28C-10C68C8116CD
+  publisherDisplayName: PortableCreator
+  backgroundColor: transparent
+  languages: [en-US]

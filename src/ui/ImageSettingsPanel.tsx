@@ -1,0 +1,319 @@
+import { IconSwap, IconTrash } from './Icons'
+import { Button, InlineNotice, NumberField, SegmentedControl, Select, Slider } from './primitives'
+import { useApp } from '../state/store'
+import { isIdentity } from '../core/pipeline'
+import {
+  IDENTITY_TRANSFORM,
+  cleanupOf,
+  type Mirror,
+  type Placement,
+  type SecondarySettings,
+  type Side,
+  type Transform,
+} from '../core/types'
+
+/**
+ * Image settings: one image's own settings, opened with Edit on its row in
+ * the image preview. While open the image preview shows only that image, with
+ * this editor under it (#25). Order fixed by the design system: the clean-up
+ * sliders, then (side B) where it goes and how it is placed, then Make
+ * primary and Remove.
+ */
+
+/** `k` converts stored -> shown, e.g. scale 1 is shown as 100%. */
+const TRANSFORM_FIELDS: {
+  key: keyof Transform
+  label: string
+  unit: string
+  k: number
+  step: number
+  min: number
+  max: number
+}[] = [
+  { key: 'xMm', label: 'X', unit: 'mm', k: 1, step: 0.5, min: -400, max: 400 },
+  { key: 'yMm', label: 'Y', unit: 'mm', k: 1, step: 0.5, min: -400, max: 400 },
+  { key: 'scale', label: 'Scale', unit: '%', k: 100, step: 5, min: 5, max: 2000 },
+  { key: 'rotationDeg', label: 'Rotation', unit: '°', k: 1, step: 5, min: -360, max: 360 },
+]
+
+const PLACEMENTS: { value: Placement; label: string }[] = [
+  { value: 'none', label: 'Not placed (preview only)' },
+  { value: 'merge', label: 'Merge onto front' },
+  { value: 'back', label: 'Back face' },
+]
+
+const MIRRORS: { value: Mirror; label: string }[] = [
+  { value: 'none', label: 'None' },
+  { value: 'horizontal', label: 'Horizontal' },
+  { value: 'vertical', label: 'Vertical' },
+]
+
+export function ImageSettingsPanel(props: { side: Side }) {
+  const { side } = props
+  const settings = useApp((s) => s.settings)
+  const patchSettings = useApp((s) => s.patchSettings)
+  const patchCleanup = useApp((s) => s.patchCleanup)
+  const toggleTransparent = useApp((s) => s.toggleTransparent)
+  const setPlacement = useApp((s) => s.setPlacement)
+  const setMirror = useApp((s) => s.setMirror)
+  const result = useApp((s) => s.result)
+  const images = useApp((s) => s.images)
+  const removeImage = useApp((s) => s.removeImage)
+  const swapSides = useApp((s) => s.swapSides)
+
+  const palette = result?.palette ?? []
+  // Color pickers keep a fixed order: the palette itself is sorted by
+  // coverage, and picking a fill changes coverage, which would move the chip
+  // out from under the pointer.
+  const chipOrder = [...palette].sort((x, y) => x.index - y.index)
+  const { transform } = settings.secondary
+  const bLocked = result?.bReverse === true
+  // A detected reverse overrides the settings, so show what was applied.
+  const placement = result?.placement ?? settings.secondary.placement
+  const mirror = result?.mirror ?? settings.secondary.mirror
+  const setSecondary = (patch: Partial<SecondarySettings>) =>
+    patchSettings({ secondary: { ...settings.secondary, ...patch } })
+
+  const image = images[side]
+  if (!image) return null
+  // This image's own sliders (#36).
+  const c = cleanupOf(settings, side)
+
+  return (
+    <div className="sp-editor" aria-label={`Settings for image ${side.toUpperCase()}, ${image.name}`}>
+      <div className="sp-editor-body">
+        {/* How the reduction is cleaned up */}
+        <div className="sp-group">
+          <Slider
+            label="Noise reduction"
+            min={0}
+            max={100}
+            value={c.noise}
+            readout={c.noise === 0 ? 'off' : `${c.noise}%`}
+            ends={['Off', 'Smooth']}
+            onChange={(v) => patchCleanup(side, { noise: v })}
+          />
+          {c.regions > 0 && (
+            <div className="sp-meta" style={{ color: 'var(--ink-faint)' }}>
+              Flatten shading already evens out each area; Noise reduction mainly affects edges.
+            </div>
+          )}
+          <Slider
+            label="Flatten shading"
+            min={0}
+            max={20}
+            value={c.regions}
+            readout={c.regions === 0 ? 'off' : `ΔE ${c.regions}`}
+            ends={['Off', 'Flat']}
+            onChange={(v) => patchCleanup(side, { regions: v })}
+          />
+          <Slider
+            label="Edge smoothing"
+            min={0}
+            max={100}
+            value={c.smoothing}
+            readout={c.smoothing === 0 ? 'off' : `${c.smoothing}%`}
+            ends={['Raw', 'Straight']}
+            onChange={(v) => patchCleanup(side, { smoothing: v })}
+          />
+          <Slider
+            label="Detail"
+            min={0}
+            max={100}
+            value={c.detail}
+            readout={`${c.detail}%`}
+            ends={['Smooth', 'Fine']}
+            onChange={(v) => patchCleanup(side, { detail: v })}
+          />
+        </div>
+
+        {/* Colors made clear in this image only (#38). */}
+        <div className="sp-group">
+          <span className="sp-colhead">Transparent colors</span>
+          <div className="sp-row" style={{ gap: 'var(--space-1)' }}>
+            {[...chipOrder.map((p) => p.center).filter((hex) => !c.transparent.includes(hex)), ...c.transparent].map((hex) => {
+              const clear = c.transparent.includes(hex)
+              return (
+                <button
+                  key={hex}
+                  type="button"
+                  className={`sp-chip-pick${clear ? ' sp-chip--clear' : ''}`}
+                  aria-pressed={clear}
+                  aria-label={clear ? `Bring back ${hex}` : `Make ${hex} transparent in this image`}
+                  title={clear ? `${hex}: transparent. Click to bring it back.` : `Make ${hex} transparent in this image`}
+                  style={{ background: hex }}
+                  onClick={() => toggleTransparent(side, hex)}
+                />
+              )
+            })}
+          </div>
+          <div className="sp-meta" style={{ color: 'var(--ink-faint)' }}>
+            {side === 'a'
+              ? 'A clear color is a hole, like PNG transparency.'
+              : 'Where B is clear, the base shows through (or the back fill, on the back face).'}
+          </div>
+        </div>
+
+        {side === 'b' && (
+          <div className="sp-group">
+            <span className="sp-colhead">Placement</span>
+            <Select
+              full
+              ariaLabel="Where image B goes"
+              value={placement}
+              options={settings.mode === 'svg' ? PLACEMENTS.filter((p) => p.value !== 'back') : PLACEMENTS}
+              disabled={bLocked}
+              onChange={setPlacement}
+            />
+          {placement === 'none' ? (
+            <div className="sp-meta">In the image preview only: it is not on the model and spends no color. Choose where it goes to place it.</div>
+          ) : placement === 'back' ? (
+              <>
+                <span className="sp-label">Mirror</span>
+                <SegmentedControl
+                  tone="b"
+                  ariaLabel="Mirror for the back face"
+                  value={mirror}
+                  segments={MIRRORS}
+                  disabled={bLocked}
+                  onChange={setMirror}
+                />
+                {/* The outline comes from A, so B's clear areas inside it are
+                    filled rather than cut away. */}
+                {palette.length > 0 && (
+                  <>
+                    <div className="sp-row" style={{ justifyContent: 'space-between' }}>
+                      <span className="sp-label">Fill where B is clear</span>
+                      <span className="sp-value" style={{ color: 'var(--ink-muted)' }}>
+                        {Math.round((result?.backFillShare ?? 0) * 100)}%
+                      </span>
+                    </div>
+                    {/* Unticked: automatic, B's own base color. Ticked: the
+                        picked color fills every part of the back B leaves
+                        clear, all of it for a logo on transparency. */}
+                    <label className="sp-row" style={{ gap: 'var(--space-2)' }}>
+                      <input
+                        type="checkbox"
+                        checked={settings.backing.colorIndex !== null}
+                        onChange={(e) =>
+                          patchSettings({
+                            backing: {
+                              ...settings.backing,
+                              // Start from the color in use, so ticking changes nothing yet.
+                              colorIndex: e.target.checked ? (result?.backFill ?? palette[0].index) : null,
+                            },
+                          })
+                        }
+                      />
+                      <span className="sp-label">Choose the back color</span>
+                    </label>
+                    {settings.backing.colorIndex !== null ? (
+                      <div className="sp-row" style={{ gap: 'var(--space-1)' }}>
+                        {chipOrder.map((p) => (
+                          <button
+                            key={p.index}
+                            type="button"
+                            className="sp-chip-pick"
+                            aria-pressed={(result?.backFill ?? -1) === p.index}
+                            aria-label={`Fill B's clear areas with ${p.hex}`}
+                            title={p.hex}
+                            style={{ background: p.hex }}
+                            onClick={() =>
+                              patchSettings({
+                                backing: { ...settings.backing, colorIndex: p.index },
+                              })
+                            }
+                          />
+                        ))}
+                      </div>
+                    ) : (
+                      result?.backFill != null && (
+                        <div className="sp-row" style={{ gap: 'var(--space-2)' }}>
+                          <span
+                            className="sp-chip"
+                            style={{ background: palette.find((p) => p.index === result.backFill)?.hex }}
+                          />
+                          <span className="sp-meta">
+                            {result.backFillFrom === 'b-base'
+                              ? "Auto: image B's base color"
+                              : 'Auto: the most used color'}
+                          </span>
+                        </div>
+                      )
+                    )}
+                    <div className="sp-meta" style={{ color: 'var(--ink-faint)' }}>
+                      Side A's transparency cuts the outline for both faces, so a flip design
+                      shares one silhouette.
+                    </div>
+                  </>
+                )}
+              </>
+            ) : (
+              <Slider
+                label="Merge strength"
+                min={0}
+                max={100}
+                value={settings.secondary.mergeOpacity}
+                readout={`${settings.secondary.mergeOpacity}%`}
+                onChange={(v) =>
+                  patchSettings({
+                    secondary: { ...settings.secondary, mergeOpacity: v },
+                  })
+                }
+              />
+            )}
+
+          {placement !== 'none' && (
+            <>
+              {/* Derived every run: a B shaped like the base's mirror is its
+                  other side, so it goes on the back and cannot be moved. */}
+              {result?.bReverse && (
+                <InlineNotice kind="warning" lead="Locked to Auto.">
+                  Image B's outline mirrors A's, so it is the reverse side of the same object.
+                  It goes on the back face, mirrored to line up, and cannot be moved.
+                </InlineNotice>
+              )}
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 'var(--space-2)' }}>
+                {TRANSFORM_FIELDS.map((f) => (
+                  <label key={f.key} className="sp-stack" style={{ gap: 4 }}>
+                    <span className="sp-label">{f.label}</span>
+                    <NumberField
+                      value={transform[f.key] * f.k}
+                      unit={f.unit}
+                      ariaLabel={`Image B ${f.label.toLowerCase()}`}
+                      step={f.step}
+                      min={f.min}
+                      max={f.max}
+                      decimals={1}
+                      disabled={bLocked}
+                      onCommit={(v) => setSecondary({ transform: { ...transform, [f.key]: v / f.k } })}
+                    />
+                  </label>
+                ))}
+              </div>
+              <Button
+                variant="ghost"
+                disabled={bLocked || isIdentity(transform)}
+                onClick={() => setSecondary({ transform: IDENTITY_TRANSFORM })}
+              >
+                Reset placement
+              </Button>
+            </>
+          )}
+          </div>
+        )}
+
+        <div className="sp-group">
+          {images.a && images.b && (
+            <Button icon={<IconSwap />} full title="Make primary (swap A and B)" onClick={swapSides}>
+              Make primary
+            </Button>
+          )}
+          <Button icon={<IconTrash />} full onClick={() => removeImage(side)}>
+            Remove image
+          </Button>
+        </div>
+      </div>
+    </div>
+  )
+}

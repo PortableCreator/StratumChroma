@@ -1,0 +1,41 @@
+{
+  "name": "stratumchroma",
+  "version": "0.2.0",
+  "description": "StratumChroma — turn images into layered, color-swapped 3D prints",
+  "author": "StratumChroma",
+  "license": "MIT",
+  "private": true,
+  "main": "dist-electron/main.js",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "verify": "esbuild scripts/verify.ts --bundle --platform=node --format=esm --outfile=node_modules/.cache/verify.mjs --external:@techstark/opencv-js --log-level=warning && node node_modules/.cache/verify.mjs",
+    "preview": "vite preview",
+    "dist": "npm run icon && npm run build && electron-builder --dir",
+    "dist:store": "npm run icon && npm run build && electron-builder",
+    "icon": "electron scripts/make-icon.cjs"
+  },
+  "dependencies": {
+    "@techstark/opencv-js": "5.0.0-release.1",
+    "three": "^0.171.0",
+    "zustand": "^5.0.2"
+  },
+  "devDependencies": {
+    "@types/react": "^18.3.17",
+    "@types/react-dom": "^18.3.5",
+    "@types/three": "^0.171.0",
+    "@vitejs/plugin-react": "^4.3.4",
+    "electron": "^33.2.1",
+    "electron-builder": "^25.1.8",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "typescript": "^5.7.2",
+    "vite": "^6.0.3",
+    "vite-plugin-electron": "^0.29.0",
+    "vite-plugin-electron-renderer": "^0.14.6"
+  },
+  "allowScripts": {
+    "electron@33.4.11": true,
+    "esbuild@0.25.12": true
+  }
+}

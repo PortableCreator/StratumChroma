@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+<head><link rel="stylesheet" href="../../tokens.css"><link rel="stylesheet" href="../bundle.css"><meta charset="utf-8"><title>preview</title></head>
+<body>
+<div class="sp-row" style="gap:12px;align-items:stretch;flex-wrap:nowrap">
+<!-- Image mode: one viewport per image, stacked as rows. -->
+<div class="sp-stack" style="flex:1;height:420px;gap:12px;display:flex;flex-direction:column">
+ <div class="sp-vp sp-vp--checker" style="flex:1">
+  <div style="position:absolute;inset:44px 36px 32px"><svg viewBox="0 0 120 120" preserveAspectRatio="xMidYMid meet" width="100%" height="100%"><rect width="120" height="120" fill="#98c1d9"/><circle cx="84" cy="38" r="16" fill="#f4d35e"/><path d="M0 92 L34 46 L52 70 L70 40 L120 96 V120 H0Z" fill="#3d5a80"/><path d="M0 104 Q30 92 60 102 T120 100 V120 H0Z" fill="#1e2a3a"/></svg></div>
+  <div class="sp-vp-bar"><span class="sp-pill"><span class="sp-badge sp-badge--a">A</span> landscape.png</span><button class="sp-btn sp-btn--ghost sp-btn--icon" aria-label="Fit to view" style="background:var(--bg-100)"><svg viewBox="0 0 16 16"><path d="M2 6V2h4M10 2h4v4M14 10v4h-4M6 14H2v-4"/></svg></button></div>
+  <div class="sp-vp-foot"><span class="sp-pill">Front face</span><span class="sp-pill">100%</span></div>
+ </div>
+ <div class="sp-vp sp-vp--checker" style="flex:1">
+  <div style="position:absolute;inset:44px 36px 32px"><svg viewBox="0 0 120 120" preserveAspectRatio="xMidYMid meet" width="100%" height="100%" style="transform:scaleX(-1)"><rect width="120" height="120" fill="#fafafa"/><path d="M60 98 C20 72 18 40 40 32 C52 28 60 38 60 44 C60 38 68 28 80 32 C102 40 100 72 60 98Z" fill="#c1121f"/></svg></div>
+  <div class="sp-vp-bar"><span class="sp-pill"><span class="sp-badge sp-badge--b">B</span> heart.png</span><button class="sp-btn sp-btn--ghost sp-btn--icon" aria-label="Fit to view" style="background:var(--bg-100)"><svg viewBox="0 0 16 16"><path d="M2 6V2h4M10 2h4v4M14 10v4h-4M6 14H2v-4"/></svg></button></div>
+  <div class="sp-vp-foot"><span class="sp-pill">B on back · mirror horizontal</span><span class="sp-pill">100%</span></div>
+ </div>
+</div>
+<!-- Model mode: the placement gizmo lies on the face B lands on. -->
+<div class="sp-vp" style="flex:1;height:420px">
+ <div style="position:absolute;inset:40px 8px 28px"><svg viewBox="0 0 300 220" width="100%" height="220" style="display:block">
+<g transform="translate(150 40)">
+ <path d="M-104 60 L0 120 L0 134 L-104 74Z" fill="#1e2a3a"/><path d="M0 120 L104 60 L104 74 L0 134Z" fill="#0f1620"/>
+ <g transform="matrix(0.8667 0.5 -0.8667 0.5 0 0)"><g transform="scale(1)"><svg viewBox="0 0 120 120" preserveAspectRatio="xMidYMid slice" width="120" height="120"><rect width="120" height="120" fill="#98c1d9"/><circle cx="84" cy="38" r="16" fill="#f4d35e"/><path d="M0 92 L34 46 L52 70 L70 40 L120 96 V120 H0Z" fill="#3d5a80"/><path d="M34 46 L42 57 L30 60Z M70 40 L80 52 L64 54Z" fill="#e0fbfc"/><path d="M0 104 Q30 92 60 102 T120 100 V120 H0Z" fill="#1e2a3a"/><path d="M0 112 Q40 104 80 112 T120 110 V120 H0Z" fill="#ee6c4d"/></svg></g></g>
+ <g transform="matrix(0.8667 0.5 -0.8667 0.5 0 -6)" opacity="1"><circle cx="84" cy="38" r="16" fill="#f4d35e"/></g>
+</g>
+<g transform="matrix(0.8667 0.5 -0.8667 0.5 150 40)"><rect class="sp-gizmo-box" x="62" y="20" width="44" height="40"/><line class="sp-gizmo-stem" x1="84" y1="20" x2="84" y2="10"/><circle class="sp-gizmo-rot" cx="84" cy="7" r="3"/><rect class="sp-gizmo-handle" x="59" y="17" width="6" height="6"/><rect class="sp-gizmo-handle" x="103" y="17" width="6" height="6"/><rect class="sp-gizmo-handle" x="103" y="57" width="6" height="6"/><rect class="sp-gizmo-handle" x="59" y="57" width="6" height="6"/></g>
+<g transform="translate(26 196)" stroke-width="1.5" fill="none"><path d="M0 0h22" stroke="#e06c5a"/><path d="M0 0 -10 -10" stroke="#5fc790"/><path d="M0 0v-22" stroke="#5cb8ec"/></g>
+</svg></div>
+ <div class="sp-vp-bar"><div class="sp-seg" role="group"><button aria-pressed="true">Front</button><button aria-pressed="false">Back</button><button aria-pressed="false">Iso</button></div><button class="sp-btn sp-btn--ghost sp-btn--icon" aria-label="Fit to view" style="background:var(--bg-100)"><svg viewBox="0 0 16 16"><path d="M2 6V2h4M10 2h4v4M14 10v4h-4M6 14H2v-4"/></svg></button></div>
+ <div class="sp-vp-foot"><span class="sp-pill">80.0 × 80.0 × 2.4 mm</span><span class="sp-pill">6 bodies</span></div>
+</div></div>
+</body>
+</html>
