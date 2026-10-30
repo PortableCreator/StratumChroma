@@ -1,4 +1,4 @@
-import { parseHex, rgbToLab } from './color'
+import { parseHex, rgbToLab, toHex } from './color'
 import { assignToPalette } from './quantize'
 import type { RawImage, RGB } from './types'
 
@@ -29,13 +29,12 @@ export function keyedClusters(colors: RGB[], keys: string[]): Set<number> {
     const c = parseHex(hex)
     if (!c) continue
     rgbToLab(c.r, c.g, c.b, lab, 0)
-    let best = -1
-    let bestD = TRANSPARENT_DE * TRANSPARENT_DE
-    centers.forEach((k, i) => {
-      const d = (lab[0] - k[0]) ** 2 + (lab[1] - k[1]) ** 2 + (lab[2] - k[2]) ** 2
-      if (d <= bestD) (bestD = d), (best = i)
-    })
-    if (best >= 0) out.add(best)
+    const ds = centers.map((k) => (lab[0] - k[0]) ** 2 + (lab[1] - k[1]) ** 2 + (lab[2] - k[2]) ** 2)
+    const best = ds.indexOf(Math.min(...ds))
+    if (best < 0 || ds[best] > TRANSPARENT_DE * TRANSPARENT_DE) continue
+    // Every cluster printing the best one's hex: they are one merged row (#56).
+    const shown = toHex(colors[best].r, colors[best].g, colors[best].b)
+    colors.forEach((c, i) => toHex(c.r, c.g, c.b) === shown && out.add(i))
   }
   return out
 }
@@ -73,24 +72,77 @@ export function blendsOfCleared(colors: RGB[], cleared: Set<number>, live: numbe
   return out
 }
 
-/** The image with every pixel of the keyed clusters made clear. */
-export function clearClusters(src: RawImage, colors: RGB[], cleared: Set<number>): RawImage {
+/** The image with every pixel of the keyed clusters made clear; with
+ *  backgroundOnly (#55) only those connected to the border through keyed
+ *  pixels, so artwork of a checker's color enclosed by other colors stays.
+ *  The flood also crosses the `through` clusters (the removed ones), so one
+ *  checker shade keyed and the other removed reaches every square (#53), but
+ *  only those that are background: at least BORDER_SHARE of the image's
+ *  border. A removed outline round the art is not, or the flood would
+ *  cross it into the art. */
+export function clearClusters(src: RawImage, colors: RGB[], cleared: Set<number>, backgroundOnly = false, through: number[] = []): RawImage {
   const index = assignToPalette(src.data, colors)
   const data = new Uint8ClampedArray(src.data)
-  for (let p = 0; p < index.length; p++) if (cleared.has(index[p])) data[p * 4 + 3] = 0
-  return { width: src.width, height: src.height, data }
+  const n = index.length
+  if (!backgroundOnly) {
+    for (let p = 0; p < n; p++) if (cleared.has(index[p])) data[p * 4 + 3] = 0
+    return { width: src.width, height: src.height, data }
+  }
+  const { width: w, height: h } = src
+  const onBorder = new Map<number, number>()
+  for (let p = 0; p < n; p++) {
+    const x = p % w
+    if (x === 0 || x === w - 1 || p < w || p >= n - w) onBorder.set(index[p], (onBorder.get(index[p]) ?? 0) + 1)
+  }
+  const borderN = 2 * (w + h) - 4
+  const bgThrough = through.filter((c) => (onBorder.get(c) ?? 0) >= borderN * BORDER_SHARE)
+  // The flood steps over pixels within TRANSPARENT_DE of a keyed color too, so a JPG speck does not stop it.
+  const keyLab = [...cleared].map((c) => {
+    const l = new Float32Array(3)
+    rgbToLab(colors[c].r, colors[c].g, colors[c].b, l, 0)
+    return l
+  })
+  const lab = new Float32Array(3)
+  const passable = (p: number): boolean => {
+    if (cleared.has(index[p]) || bgThrough.includes(index[p]) || src.data[p * 4 + 3] < 128) return true
+    rgbToLab(src.data[p * 4], src.data[p * 4 + 1], src.data[p * 4 + 2], lab, 0)
+    return keyLab.some((k) => (lab[0] - k[0]) ** 2 + (lab[1] - k[1]) ** 2 + (lab[2] - k[2]) ** 2 <= TRANSPARENT_DE * TRANSPARENT_DE)
+  }
+  const seen = new Uint8Array(n)
+  const queue = new Int32Array(n)
+  let tail = 0
+  const push = (p: number) => {
+    if (seen[p]) return
+    seen[p] = 1
+    if (passable(p)) queue[tail++] = p
+  }
+  for (let x = 0; x < w; x++) push(x), push((h - 1) * w + x)
+  for (let y = 0; y < h; y++) push(y * w), push(y * w + w - 1)
+  for (let head = 0; head < tail; head++) {
+    const p = queue[head]
+    const x = p % w
+    if (cleared.has(index[p])) data[p * 4 + 3] = 0
+    if (x > 0) push(p - 1)
+    if (x < w - 1) push(p + 1)
+    if (p >= w) push(p - w)
+    if (p < n - w) push(p + w)
+  }
+  return { width: w, height: h, data }
 }
+
+/** Share of the image's border a removed cluster must cover to count as background (a checker shade covers about half). */
+export const BORDER_SHARE = 0.1
 
 const cache = new WeakMap<RawImage, Map<string, RawImage>>()
 
-/** clearClusters, once per image, palette and key set; no keys is the image itself. */
-export function clearKeysCached(src: RawImage, colors: RGB[], keys: string[]): RawImage {
+/** clearClusters, once per image, palette, key set and backgroundOnly; no keys is the image itself. */
+export function clearKeysCached(src: RawImage, colors: RGB[], keys: string[], backgroundOnly = false, through: number[] = []): RawImage {
   const cleared = keyedClusters(colors, keys)
   if (cleared.size === 0) return src
-  const id = colors.map((c) => `${c.r},${c.g},${c.b}`).join(';') + '|' + [...cleared].sort().join()
+  const id = colors.map((c) => `${c.r},${c.g},${c.b}`).join(';') + '|' + [...cleared].sort().join() + (backgroundOnly ? `|bg${[...through].sort()}` : '')
   let byKey = cache.get(src)
   if (!byKey) cache.set(src, (byKey = new Map()))
   let out = byKey.get(id)
-  if (!out) byKey.set(id, (out = clearClusters(src, colors, cleared)))
+  if (!out) byKey.set(id, (out = clearClusters(src, colors, cleared, backgroundOnly, through)))
   return out
 }

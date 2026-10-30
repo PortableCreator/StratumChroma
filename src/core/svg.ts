@@ -13,6 +13,8 @@ export interface SvgArt {
   width: number
   height: number
   widthMm: number
+  /** exactly the model's height (#72), not the grid's rounded aspect */
+  heightMm: number
   /** by filament order, T1 first */
   groups: SvgGroup[]
 }
@@ -25,7 +27,7 @@ export interface SvgGroup {
   d: string
 }
 
-export function traceSvg(labels: Uint8Array, w: number, h: number, palette: PaletteEntry[], widthMm: number): SvgArt {
+export function traceSvg(labels: Uint8Array, w: number, h: number, palette: PaletteEntry[], widthMm: number, heightMm: number): SvgArt {
   const paths = new Map<number, string[]>()
   traceLabels(labels, w, h, (label, polys) => {
     let list = paths.get(label)
@@ -40,16 +42,15 @@ export function traceSvg(labels: Uint8Array, w: number, h: number, palette: Pale
     .sort((x, y) => x.slot - y.slot)
     .filter((p) => paths.has(p.index))
     .map((p) => ({ id: `T${p.slot}-${p.hex.slice(1).toUpperCase()}`, fill: p.hex, d: paths.get(p.index)!.join('') }))
-  return { width: 2 * w, height: 2 * h, widthMm, groups }
+  return { width: 2 * w, height: 2 * h, widthMm, heightMm, groups }
 }
 
 /** The SVG file: all groups, or only those given (one file per color). */
 export function svgDocument(art: SvgArt, groups: SvgGroup[] = art.groups): string {
   const mm = (v: number) => +v.toFixed(3)
-  const heightMm = (art.widthMm * art.height) / art.width
   return (
     `<?xml version="1.0" encoding="UTF-8"?>\n` +
-    `<svg xmlns="http://www.w3.org/2000/svg" width="${mm(art.widthMm)}mm" height="${mm(heightMm)}mm" viewBox="0 0 ${art.width} ${art.height}">\n` +
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${mm(art.widthMm)}mm" height="${mm(art.heightMm)}mm" viewBox="0 0 ${art.width} ${art.height}">\n` +
     groups.map((g) => `<g id="${g.id}" fill="${g.fill}" fill-rule="evenodd"><path d="${g.d}"/></g>\n`).join('') +
     `</svg>\n`
   )

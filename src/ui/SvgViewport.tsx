@@ -20,7 +20,6 @@ export function SvgViewport() {
   )
   useEffect(() => () => void (url && URL.revokeObjectURL(url)), [url])
 
-  const heightMm = svg ? (svg.widthMm * svg.height) / svg.width : 0
 
   return (
     <section className="sp-col sp-col--preview">
@@ -45,7 +44,7 @@ export function SvgViewport() {
               </div>
               <div className="sp-vp-foot">
                 <span className="sp-pill">
-                  {svg!.widthMm.toFixed(1)} × {heightMm.toFixed(1)} mm
+                  {svg!.widthMm.toFixed(1)} × {svg!.heightMm.toFixed(1)} mm
                 </span>
                 <span className="sp-pill">one group per color</span>
               </div>

@@ -37,6 +37,11 @@ export interface PaletteEntry {
   overridden: boolean
   /** the cluster's own color, before any override: what a transparent key matches (#38) */
   center: string
+  /** the Shape's base color (#52): never clustered, removed or made transparent */
+  base?: true
+  /** the cluster ids printing as this one hex, when there are several (#56):
+   *  removing or clearing the row applies to all of them */
+  members?: number[]
 }
 
 export interface DepthBand {
@@ -92,17 +97,25 @@ export const IDENTITY_TRANSFORM: Transform = { xMm: 0, yMm: 0, scale: 1, rotatio
 /** One image's clean-up (#36). Side A's are the top-level Settings fields, so
  *  older projects load unchanged; side B's are `secondary.cleanup`. */
 export interface Cleanup {
+  contrast: number
   noise: number
+  sharpen: number
   regions: number
   smoothing: number
+  straighten: number
   detail: number
+  /** mm, 0 is off: thinner features are thickened or removed (#15) */
+  lineWidth: number
   /** colors made clear in this image (#38), as hex: source pixels within
    *  TRANSPARENT_DE of one become transparent before anything else */
   transparent: string[]
+  /** the keys clear only what connects to the image's border (#55): a
+   *  checker baked into a JPG, not artwork of the same color inside it */
+  backgroundOnly: boolean
 }
 
 /** What a newly added image starts with. */
-export const DEFAULT_CLEANUP: Cleanup = { noise: 0, regions: 0, smoothing: 50, detail: 50, transparent: [] }
+export const DEFAULT_CLEANUP: Cleanup = { contrast: 0, noise: 0, sharpen: 0, regions: 0, smoothing: 50, straighten: 0, detail: 50, lineWidth: 0, transparent: [], backgroundOnly: false }
 
 export interface SecondarySettings {
   placement: Placement
@@ -114,18 +127,22 @@ export interface SecondarySettings {
   cleanup: Cleanup
 }
 
-/** `image` = side A's alpha is the outline, as before shapes existed. */
+/** `image` = side A's alpha is the outline, as before shapes existed; any
+ *  other kind is a solid base in its own color, with A painted on it (#52). */
 export type ShapeKind = 'image' | 'rect' | 'rounded-rect' | 'circle' | 'hexagon' | 'tag'
 export type Edge = 'left' | 'right' | 'top' | 'bottom'
 
 export interface ShapeSettings {
   kind: ShapeKind
-  /** rect, rounded-rect and tag; circle and hexagon follow the width */
-  heightMm: number
   /** rounded-rect and tag corners */
   cornerMm: number
   /** how side A sits in the shape: crop to fill, or letterbox */
   fit: 'cover' | 'contain'
+  /** the base's color (#52): the shape is solid, and this shows wherever A
+   *  and B leave it clear */
+  baseHex: string
+  /** where A sits on the base, as B's transform; identity is fitted and centred */
+  transform: Transform
   hole: {
     enabled: boolean
     diameterMm: number
@@ -136,8 +153,14 @@ export interface ShapeSettings {
 }
 
 export interface SizeSettings {
-  /** model width in mm; height follows the image aspect */
+  /** model width in mm */
   widthMm: number
+  /** model height in mm (#72). Linked, it is derived where the size has an
+   *  aspect of its own: image A's printed part without a Shape, a circle or
+   *  hexagon; a rect, rounded rect or tag keeps it and scales it with Width. */
+  heightMm: number
+  /** Width and Height move together; unlinked, A is stretched to W x H */
+  linked: boolean
   /** total slab thickness in mm, flat (non-depth) mode */
   slabMm: number
 }
@@ -165,6 +188,8 @@ export interface Settings {
   mode: OutputMode
   /** side A's transparent colors (#38); B's are secondary.cleanup.transparent */
   transparent: string[]
+  /** side A's Background only (#55); B's is secondary.cleanup.backgroundOnly */
+  backgroundOnly: boolean
   /** 2..16, default 6 */
   maxColors: number
   /**
@@ -182,11 +207,23 @@ export interface Settings {
    */
   mergeDE: number
   /**
+   * 0..100, 0 is off. Local contrast (#16): CLAHE on the source's lightness,
+   * so close shades get their own color; the printed colors stay the
+   * unenhanced image's. Changes the clustering, so it clears removedColors.
+   */
+  contrast: number
+  /**
    * 0..100, 0 is off. Edge-preserving noise reduction (OpenCV's bilateral
    * filter) on the source before anything else, so JPG noise never reaches
    * the palette. Changes the clustering, so it clears removedColors.
    */
   noise: number
+  /**
+   * 0..100, 0 is off. Unsharp mask after noise reduction (sharpen), so soft
+   * edges' blends don't become colors; the printed colors stay the source's.
+   * Changes the clustering, so it clears removedColors.
+   */
+  sharpen: number
   /**
    * 0..20 (≈ ΔE), default 0 (off). Before the palette is chosen, each region between
    * the image's edges is flattened to its mean (flattenRegions), so colors
@@ -199,8 +236,12 @@ export interface Settings {
   regions: number
   /** 0..100, default 50. How hard boundaries follow their neighbours over the noise; 0 is off. */
   smoothing: number
+  /** 0..100, default 0 (off). Simplifies each color's outline to within 2 source pixels at 100 (#18). */
+  straighten: number
   /** 0..100, default 50. Low merges small specks, high keeps small islands. */
   detail: number
+  /** 0..1.2 mm, default 0 (off). Features narrower than this are thickened or removed (enforceLineWidth). */
+  lineWidth: number
   secondary: SecondarySettings
   depth: DepthSettings
   size: SizeSettings
@@ -208,6 +249,9 @@ export interface Settings {
   backing: BackingSettings
   /** working grid: longest edge in pixels */
   resolution: number
+  /** ruler guides (#65), in mm from the face's centre as each pane shows it,
+   *  y down: snap targets for a placement drag. Display only. */
+  guides: { xs: number[]; ys: number[] }
 }
 
 /** Indexed color map over the working grid. 255 = no material (alpha hole). */
@@ -221,20 +265,25 @@ export interface BoundsMm {
 
 export function cleanupOf(s: Settings, side: Side): Cleanup {
   return side === 'a'
-    ? { noise: s.noise, regions: s.regions, smoothing: s.smoothing, detail: s.detail, transparent: s.transparent }
+    ? { contrast: s.contrast, noise: s.noise, sharpen: s.sharpen, regions: s.regions, smoothing: s.smoothing, straighten: s.straighten, detail: s.detail, lineWidth: s.lineWidth, transparent: s.transparent, backgroundOnly: s.backgroundOnly }
     : s.secondary.cleanup
 }
 
 export const DEFAULT_SETTINGS: Settings = {
   mode: 'svg',
   transparent: [],
+  backgroundOnly: false,
   maxColors: 6,
   removedColors: [],
   mergeDE: 8,
+  contrast: 0,
   noise: 0,
+  sharpen: 0,
   regions: 0,
   smoothing: 50,
+  straighten: 0,
   detail: 50,
+  lineWidth: 0,
   secondary: {
     placement: 'merge',
     mirror: 'horizontal',
@@ -243,14 +292,16 @@ export const DEFAULT_SETTINGS: Settings = {
     cleanup: DEFAULT_CLEANUP,
   },
   depth: { enabled: false, baseThickness: 0.48, layerHeight: 0.08, order: [], bandLayers: [] },
-  size: { widthMm: 80, slabMm: 2.4 },
+  size: { widthMm: 80, heightMm: 50, linked: true, slabMm: 2.4 },
   shape: {
     kind: 'image',
-    heightMm: 50,
     cornerMm: 6,
-    fit: 'cover',
+    fit: 'contain',
+    baseHex: '#FFFFFF',
+    transform: IDENTITY_TRANSFORM,
     hole: { enabled: false, diameterMm: 4, insetMm: 6, edge: 'left' },
   },
   backing: { enabled: true, colorIndex: null, thicknessMm: 1.2 },
   resolution: 1024,
+  guides: { xs: [], ys: [] },
 }

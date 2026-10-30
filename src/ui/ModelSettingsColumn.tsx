@@ -1,8 +1,12 @@
+import { useRef } from 'react'
 import { Button, InlineNotice, NumberField, SegmentedControl, Select, Slider } from './primitives'
-import { SwatchList } from './SwatchList'
+import { EyedropperButton, SwatchList } from './SwatchList'
 import { DepthStack } from './DepthStack'
 import { useApp, useDepthBlocked } from '../state/store'
-import type { Edge, ShapeKind, ShapeSettings } from '../core/types'
+import { IDENTITY_TRANSFORM, type Edge, type ShapeKind, type ShapeSettings } from '../core/types'
+import { isIdentity } from '../core/pipeline'
+import { IconLink } from './Icons'
+import { shapeHeightMm } from '../core/shapes'
 
 /**
  * Column 2, Model settings. The order is fixed by the design system and must
@@ -20,7 +24,6 @@ const SHAPES: { value: ShapeKind; label: string }[] = [
   { value: 'hexagon', label: 'Hexagon' },
   { value: 'tag', label: 'Tag' },
 ]
-const HAS_HEIGHT: ShapeKind[] = ['rect', 'rounded-rect', 'tag']
 const HAS_CORNER: ShapeKind[] = ['rounded-rect', 'tag']
 
 const EDGES: { value: Edge; label: string }[] = [
@@ -52,10 +55,21 @@ export function ModelSettingsColumn() {
   // coverage, and picking a fill changes coverage, which would move the chip
   // out from under the pointer.
   const chipOrder = [...palette].sort((x, y) => x.index - y.index)
-  const heightMm = result ? result.bounds.y : 0
+  // From the settings, not the last result, so a field being typed in never
+  // snaps back while a run is pending; only A's aspect comes from the result.
+  const { size } = settings
+  const heightMm =
+    settings.shape.kind !== 'image'
+      ? shapeHeightMm(settings.shape, size)
+      : size.linked && result
+        ? size.widthMm * result.aAspect
+        : size.heightMm
+  const setSize = useApp((s) => s.setSize)
   const depthActive = settings.depth.enabled && !depthBlocked
   const { shape } = settings
+  const autoColors = useApp((s) => s.autoColors)
   const setShape = (patch: Partial<ShapeSettings>) => patchSettings({ shape: { ...shape, ...patch } })
+  const baseInput = useRef<HTMLInputElement>(null)
   const setHole = (patch: Partial<ShapeSettings['hole']>) => setShape({ hole: { ...shape.hole, ...patch } })
 
   return (
@@ -67,7 +81,7 @@ export function ModelSettingsColumn() {
 
       <div className="sp-body">
         {/* Max colors is the filament count, one T number per color. */}
-        <div className="sp-group">
+        <div className="sp-group" data-tour="max-colors">
           <Slider
             label="Max colors"
             min={2}
@@ -77,6 +91,7 @@ export function ModelSettingsColumn() {
             ticks={[2, 4, 8, 12, 16]}
             onChange={(v) => patchSettings({ maxColors: v })}
           />
+          {autoColors !== null && settings.maxColors === autoColors && <div className="sp-meta">Set to {autoColors} from the image.</div>}
           {/* Shared like Max colors: both images print from one palette. */}
           <Slider
             label="Merge similar"
@@ -90,7 +105,7 @@ export function ModelSettingsColumn() {
         </div>
 
         {/* The filaments: one swatch per color, its share and its T slot. */}
-        <div className="sp-group">
+        <div className="sp-group" data-tour={palette.length > 0 ? 'palette' : undefined}>
           {/* A transparent color keeps its row, in place (#38). */}
           <SwatchList palette={palette} cleared={result?.cleared} />
           {removedCount + clearKeys.length > 0 && (
@@ -119,7 +134,7 @@ export function ModelSettingsColumn() {
         )}
 
         {/* Shape: the model outline, so it sits with Size */}
-        <div className="sp-group">
+        <div className="sp-group" data-tour="shape">
           <span className="sp-colhead">Shape</span>
           <Select
             full
@@ -134,30 +149,54 @@ export function ModelSettingsColumn() {
                 <span className="sp-label">Fit image A</span>
                 <SegmentedControl
                   ariaLabel="How image A fits the shape"
-                  value={shape.fit}
+                  value={isIdentity(shape.transform) ? shape.fit : 'custom'}
                   segments={[
-                    { value: 'cover', label: 'Cover', title: 'Crop to fill the shape' },
-                    { value: 'contain', label: 'Contain', title: 'Fit inside; the bars stay open' },
+                    { value: 'cover', label: 'Cover', title: 'Crop to fill the shape, centred' },
+                    { value: 'contain', label: 'Contain', title: 'Fit inside, centred; the base shows round it' },
+                    { value: 'custom', label: 'Custom', title: 'Moved, scaled or rotated by you: drag image A or use its placement fields' },
                   ]}
-                  onChange={(fit) => setShape({ fit })}
+                  // Cover and Contain place A afresh; Custom is what a move or resize makes.
+                  onChange={(fit) => fit !== 'custom' && setShape({ fit, transform: IDENTITY_TRANSFORM })}
                 />
               </div>
-              <div className="sp-row" style={{ gap: 16 }}>
-                {HAS_HEIGHT.includes(shape.kind) && (
-                  <label className="sp-stack" style={{ gap: 8 }}>
-                    <span className="sp-label">Height</span>
-                    <NumberField
-                      value={shape.heightMm}
-                      unit="mm"
-                      ariaLabel="Shape height"
-                      step={1}
-                      min={5}
-                      max={400}
-                      decimals={1}
-                      onCommit={(heightMm) => setShape({ heightMm })}
+              {/* The base's color (#52): an image color's chip, or any color. */}
+              <span className="sp-label">Base color</span>
+              <div className="sp-row" style={{ gap: 'var(--space-1)' }}>
+                {chipOrder
+                  .filter((p) => !p.base)
+                  .map((p) => (
+                    <button
+                      key={p.index}
+                      type="button"
+                      className="sp-chip-pick"
+                      aria-pressed={p.hex.toLowerCase() === shape.baseHex.toLowerCase()}
+                      aria-label={`Base in ${p.hex}`}
+                      title={p.hex}
+                      style={{ background: p.hex }}
+                      onClick={() => setShape({ baseHex: p.hex })}
                     />
-                  </label>
-                )}
+                  ))}
+                <EyedropperButton target={{ base: true }} hex={shape.baseHex} shown />
+                <button
+                  type="button"
+                  className="sp-chip-btn"
+                  style={{ position: 'relative' }}
+                  aria-label={`Base in ${shape.baseHex}. Choose another color`}
+                  title="Choose any color"
+                  onClick={() => baseInput.current?.click()}
+                >
+                  <span className="sp-chip" style={{ background: shape.baseHex }} />
+                  <input
+                    ref={baseInput}
+                    type="color"
+                    value={shape.baseHex.toLowerCase()}
+                    tabIndex={-1}
+                    onChange={(e) => setShape({ baseHex: e.target.value })}
+                  />
+                </button>
+                <span className="sp-hex">{shape.baseHex}</span>
+              </div>
+              <div className="sp-row" style={{ gap: 16 }}>
                 {HAS_CORNER.includes(shape.kind) && (
                   <label className="sp-stack" style={{ gap: 8 }}>
                     <span className="sp-label">Corner</span>
@@ -220,7 +259,8 @@ export function ModelSettingsColumn() {
                 </div>
               )}
               <div className="sp-meta" style={{ color: 'var(--ink-faint)' }}>
-                Image A's transparent areas stay open, inside the shape too.
+                The shape is a solid base in this color; images are painted on its front. A base
+                color not in the images adds one filament.
               </div>
             </>
           )}
@@ -240,9 +280,36 @@ export function ModelSettingsColumn() {
                 min={5}
                 max={400}
                 decimals={1}
-                onCommit={(v) => patchSettings({ size: { ...settings.size, widthMm: v } })}
+                onCommit={(widthMm) => setSize({ widthMm })}
               />
             </label>
+            {/* Linked, Width and Height keep the face's aspect: image A's printed
+                part, or the shape's (#72); unlinked, each is set alone. */}
+            <button
+              type="button"
+              className="sp-btn sp-btn--ghost sp-btn--icon sp-size-link"
+              aria-pressed={settings.size.linked}
+              aria-label="Link width and height"
+              title={settings.size.linked ? 'Linked: width and height keep their proportions. Click to set them separately' : 'Unlinked: width and height are set separately (image A is stretched to fit). Click to link them'}
+              onClick={() => setSize({ linked: !settings.size.linked })}
+            >
+              <IconLink />
+            </button>
+            <label className="sp-stack" style={{ gap: 8 }}>
+              <span className="sp-label">Height</span>
+              <NumberField
+                value={Math.round(heightMm * 100) / 100}
+                unit="mm"
+                ariaLabel="Model height"
+                step={1}
+                min={5}
+                max={400}
+                decimals={1}
+                onCommit={(heightMm) => setSize({ heightMm })}
+              />
+            </label>
+          </div>
+          <div className="sp-row" style={{ gap: 16 }}>
             {!svgMode && (
             <label className="sp-stack" style={{ gap: 8 }}>
               <span className="sp-label">Thickness</span>

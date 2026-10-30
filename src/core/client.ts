@@ -32,6 +32,7 @@ export class PipelineClient {
       else if (msg.type === 'model') entry.resolve(msg.model as never)
       else if (msg.type === 'parts') entry.resolve(msg.parts as never)
       else if (msg.type === 'stl') entry.resolve(msg.buffer as never)
+      else if (msg.type === 'suggest') entry.resolve(msg.colors as never)
     }
     this.worker.onerror = (event) => {
       const err = new Error(event.message || 'Pipeline worker failed')
@@ -72,6 +73,11 @@ export class PipelineClient {
   /** The model stage on the last run's image stage. */
   model(): Promise<BuiltModel> {
     return this.send<BuiltModel>({ type: 'model', runId: this.nextId++ })
+  }
+
+  /** Max colors for side A as just loaded (#68). */
+  suggestColors(settings: Settings): Promise<number> {
+    return this.send<number>({ type: 'suggest', runId: this.nextId++, settings })
   }
 
   export3mf(title: string, appVersion: string): Promise<PackagePart[]> {

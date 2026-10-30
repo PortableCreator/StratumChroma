@@ -11,11 +11,9 @@ import { rankMap } from './depth'
  * identical are bit-identical, and the exporter can weld them with an integer
  * key instead of a float hash.
  *
- * Faces are merged greedily (runs of pixels become one quad), which cuts the
- * triangle count by roughly an order of magnitude on flat artwork. Merged
- * axis-aligned quads can leave T-junctions where a large face meets several
- * smaller ones; the surface is still closed, and slicers handle it, but it is
- * the reason the mesh is not strictly two-manifold.
+ * Each region is traced as one polygon, so a flat face is a few large
+ * triangles, not one per pixel. Every body is closed and two-manifold: each
+ * edge is used once each way (`npm run verify` checks it).
  */
 
 export const DIR_PX = 0
@@ -48,7 +46,9 @@ export const DIR_VECTORS: ReadonlyArray<readonly [number, number, number]> = [
 export interface LatticeFrame {
   gridW: number
   gridH: number
+  /** cell width, and height: a hair off square, so the grid spans exactly W x H (#72) */
   cellMm: number
+  cellYMm: number
   /** model-space Z in mm for each z level index */
   zLevels: Float64Array
   /** model X of lattice ix = 0 */
@@ -59,6 +59,8 @@ export interface LatticeFrame {
 
 export interface LatticeBody {
   colorIndex: number
+  /** the lower layer of a two-layer slab (Blank back, or B on the back face) */
+  back?: boolean
   /** 9 ints per triangle: v0(ix,iy,iz) v1(...) v2(...) */
   tris: Int32Array
   /** one face direction per triangle */
@@ -114,9 +116,10 @@ class TriSink {
     this.push(dir, x0, y0, z0, x2, y2, z2, x3, y3, z3)
   }
 
-  finish(colorIndex: number): LatticeBody {
+  finish(colorIndex: number, back = false): LatticeBody {
     return {
       colorIndex,
+      ...(back && { back }),
       tris: this.tris.subarray(0, this.count * 9),
       dirs: this.dirs.subarray(0, this.count),
       triangleCount: this.count,
@@ -167,6 +170,20 @@ export function traceLabels(
     return !(a === d && b === c)
   }
 
+  /**
+   * A label on exactly one diagonal of the pixel corner (vx, vy): its two
+   * pixels meet only at that point. Kept, the body touched itself along an
+   * edge there (not two-manifold, #82), so every pixel round it is cut,
+   * leaving a speck of nothing half a cell across.
+   */
+  const pinchAt = (vx: number, vy: number): boolean => {
+    const a = at(vx - 1, vy - 1)
+    const b = at(vx, vy - 1)
+    const c = at(vx - 1, vy)
+    const d = at(vx, vy)
+    return (a === d && a !== b && a !== c) || (b === c && b !== a && b !== d)
+  }
+
   const comp = new Int32Array(w * h).fill(-1)
   const stack: number[] = []
   const pixels: number[] = []
@@ -214,7 +231,7 @@ export function traceLabels(
 
     // Link the edges into loops of corner vertices. Where a vertex has two
     // ways out (two pixels of this region meeting only at a corner), take the
-    // tightest turn, which keeps the pinch as a touching point.
+    // tightest turn, which keeps them apart; `pinchAt` then cuts the corner.
     const loops: number[][] = []
     for (const [startKey, firstList] of out) {
       while (firstList.length) {
@@ -255,7 +272,7 @@ export function traceLabels(
         const nx = loop[(i + 1) % n]
         const vx = v % vw
         const vy = (v / vw) | 0
-        if (!canCut(vx, vy)) pts.push(2 * vx, 2 * vy)
+        if (!canCut(vx, vy) && !pinchAt(vx, vy)) pts.push(2 * vx, 2 * vy)
         pts.push(vx + (nx % vw), vy + ((nx / vw) | 0))
       }
       const simple = dropCollinear(pts)
@@ -292,14 +309,37 @@ export function extrudeLabels(
     const contour = toVec(polys[outer])
     const holes = polys.filter((_, i) => i !== outer).map(toVec)
     const all = [contour, ...holes].flat()
+    // Earcut can lay a triangle edge straight through another loop's vertex
+    // (cut corners line up on 45° lines), leaving a T-junction the walls do
+    // not share: an open edge (#88). Such a triangle is split at that vertex.
+    const verts = new Set(all.map((v) => v.x * VKEY - v.y))
+    const between = (a: Vector2, b: Vector2): Vector2 | null => {
+      const dx = b.x - a.x
+      const dy = b.y - a.y
+      const g = gcd(Math.abs(dx), Math.abs(dy))
+      for (let i = 1; i < g; i++) {
+        const x = a.x + (dx / g) * i
+        const y = a.y + (dy / g) * i
+        if (verts.has(x * VKEY - y)) return new Vector2(x, y)
+      }
+      return null
+    }
+    const emit = (a: Vector2, b: Vector2, c: Vector2): void => {
+      // Split on the first vertex inside an edge; both halves keep the winding.
+      for (const [p, q, r] of [[a, b, c], [b, c, a], [c, a, b]]) {
+        const v = between(p, q)
+        if (v) return emit(p, v, r), emit(v, q, r)
+      }
+      sink.push(DIR_PZ, a.x, -a.y, izTop, b.x, -b.y, izTop, c.x, -c.y, izTop)
+      sink.push(DIR_NZ, a.x, -a.y, izBottom, c.x, -c.y, izBottom, b.x, -b.y, izBottom)
+    }
     for (const [i0, i1, i2] of ShapeUtils.triangulateShape(contour, holes)) {
       let a = all[i0]
       let b = all[i1]
       const c = all[i2]
       // Top faces counter-clockwise from above (+Z), bottom faces the reverse.
       if ((b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x) < 0) [a, b] = [b, a]
-      sink.push(DIR_PZ, a.x, -a.y, izTop, b.x, -b.y, izTop, c.x, -c.y, izTop)
-      sink.push(DIR_NZ, a.x, -a.y, izBottom, c.x, -c.y, izBottom, b.x, -b.y, izBottom)
+      emit(a, b, c)
     }
 
     // Walls along every polygon edge, facing out of the region: the region is
@@ -322,6 +362,14 @@ export function extrudeLabels(
       }
     }
   })
+}
+
+/** Packs a cap vertex (x, and y <= 0, both under 2^14 in half-pixel units) into one number. */
+const VKEY = 1 << 15
+
+function gcd(a: number, b: number): number {
+  while (b) [a, b] = [b, a % b]
+  return a
 }
 
 /** Twice the signed area in model space (y up): positive is counter-clockwise. */
@@ -382,16 +430,17 @@ function frameFor(
   gridW: number,
   gridH: number,
   widthMm: number,
+  heightMm: number,
   zLevels: number[],
 ): LatticeFrame {
-  const cellMm = widthMm / gridW
   return {
     gridW,
     gridH,
-    cellMm,
+    cellMm: widthMm / gridW,
+    cellYMm: heightMm / gridH,
     zLevels: Float64Array.from(zLevels),
     originX: -widthMm / 2,
-    originY: (gridH * cellMm) / 2,
+    originY: heightMm / 2,
   }
 }
 
@@ -417,6 +466,7 @@ export function buildFlatBodies(
   gridH: number,
   paletteSize: number,
   widthMm: number,
+  heightMm: number,
   slabMm: number,
   backing: Backing | null,
 ): MeshOutput {
@@ -430,42 +480,48 @@ export function buildFlatBodies(
       : [0, slabMm]
 
   // Half-pixel lattice: smoothed outlines run through pixel-edge midpoints.
-  const frame = frameFor(gridW * 2, gridH * 2, widthMm, zLevels)
+  const frame = frameFor(gridW * 2, gridH * 2, widthMm, heightMm, zLevels)
   const n = gridW * gridH
   let triangleCount = 0
 
-  // One sink per color: a color appearing on both the front and the backing
-  // still exports as a single body.
+  // One sink per color and layer: a color on both layers is two bodies that
+  // touch, as neighbouring colors do. In one body their touching faces
+  // coincided inside it, which is not two-manifold (#82).
   const sinks = new Map<number, TriSink>()
-  const sinkFor = (c: number): TriSink => {
-    let sink = sinks.get(c)
+  const backSinks = new Map<number, TriSink>()
+  const sinkIn = (map: Map<number, TriSink>) => (c: number): TriSink => {
+    let sink = map.get(c)
     if (!sink) {
       sink = new TriSink()
-      sinks.set(c, sink)
+      map.set(c, sink)
     }
     return sink
   }
+  const sinkFor = sinkIn(sinks)
+  const backSinkFor = sinkIn(backSinks)
 
   const aBottom = indexB || back ? 1 : 0
   const aTop = zLevels.length - 1
 
   extrudeLabels(indexA, gridW, gridH, aBottom, aTop, sinkFor)
-  if (indexB) extrudeLabels(indexB, gridW, gridH, 0, 1, sinkFor)
+  if (indexB) extrudeLabels(indexB, gridW, gridH, 0, 1, backSinkFor)
 
   if (back) {
     // Every pixel that carries material, as one blank slab. Alpha holes stay
     // holes so the backing never fills in cut-outs.
     const blank = new Uint8Array(n)
     for (let p = 0; p < n; p++) blank[p] = indexA[p] === NO_MATERIAL ? NO_MATERIAL : back.colorIndex
-    extrudeLabels(blank, gridW, gridH, 0, 1, sinkFor)
+    extrudeLabels(blank, gridW, gridH, 0, 1, backSinkFor)
   }
 
   const bodies: LatticeBody[] = []
-  for (let c = 0; c < paletteSize; c++) {
-    const sink = sinks.get(c)
-    if (!sink || sink.count === 0) continue
-    bodies.push(sink.finish(c))
-    triangleCount += sink.count
+  for (const [map, back] of [[sinks, false], [backSinks, true]] as const) {
+    for (let c = 0; c < paletteSize; c++) {
+      const sink = map.get(c)
+      if (!sink || sink.count === 0) continue
+      bodies.push(sink.finish(c, back))
+      triangleCount += sink.count
+    }
   }
 
   return { bodies, frame, triangleCount }
@@ -481,6 +537,7 @@ export function buildDepthBodies(
   gridH: number,
   plan: LayerPlan,
   widthMm: number,
+  heightMm: number,
 ): MeshOutput {
   const zLevels: number[] = [0]
   let acc = 0
@@ -489,7 +546,7 @@ export function buildDepthBodies(
     zLevels.push(acc * plan.layerHeight)
   }
 
-  const frame = frameFor(gridW * 2, gridH * 2, widthMm, zLevels)
+  const frame = frameFor(gridW * 2, gridH * 2, widthMm, heightMm, zLevels)
   const n = gridW * gridH
   const ranks = rankMap(plan)
 
@@ -525,7 +582,7 @@ export const latticeX = (frame: LatticeFrame, ix: number): number =>
   frame.originX + ix * frame.cellMm
 
 export const latticeY = (frame: LatticeFrame, iy: number): number =>
-  frame.originY - iy * frame.cellMm
+  frame.originY - iy * frame.cellYMm
 
 export const latticeZ = (frame: LatticeFrame, iz: number): number => frame.zLevels[iz]
 

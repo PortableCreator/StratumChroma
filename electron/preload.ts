@@ -43,6 +43,12 @@ export interface StratumChromaApi {
   openProjectPath(path: string): Promise<OpenedProject>
   recentProjects(): Promise<RecentProject[]>
   rememberProject(entry: RecentProject): Promise<RecentProject[]>
+  /** unsaved changes (#70): the main process asks before closing only then */
+  setDirty(dirty: boolean): void
+  /** the window's close button was pressed with unsaved changes */
+  onCloseRequested(handler: () => void): void
+  /** close the window, the question answered */
+  closeWindow(): void
   platform: NodeJS.Platform
 }
 
@@ -59,6 +65,11 @@ const api: StratumChromaApi = {
   openProjectPath: (path) => ipcRenderer.invoke('project:openPath', path),
   recentProjects: () => ipcRenderer.invoke('project:recent'),
   rememberProject: (entry) => ipcRenderer.invoke('project:remember', entry),
+  setDirty: (dirty) => ipcRenderer.send('app:dirty', dirty),
+  onCloseRequested: (handler) => {
+    ipcRenderer.on('app:closeRequested', () => handler())
+  },
+  closeWindow: () => ipcRenderer.send('app:close'),
   platform: process.platform,
 }
 

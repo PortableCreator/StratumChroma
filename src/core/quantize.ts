@@ -323,8 +323,10 @@ const SMOOTH_BETA = 144
 const SMOOTH_PASSES = 3
 /** Bands narrower than this many source pixels may be blends (see dropThinBands). */
 const THIN_SOURCE_PX = 2
+/** The most grid cells per source pixel the boundary clean-up works at (#85). */
+const SMOOTH_MAX_SCALE = 4
 /** How close (≈ ΔE) a thin band's color must lie to the mix of two solid neighbours. */
-const BLEND_DE = 10
+export const BLEND_DE = 10
 /** How close (≈ ΔE in L) a chroma-bleed pixel stays to one side's lightness. */
 const BLEED_L = 6
 /** How far apart (≈ ΔE in a/b) two sides' hues must be for chroma bleed between them. */
@@ -381,6 +383,11 @@ export function smoothLabels(
 ): void {
   const k = colors.length
   if (k < 2 || strength <= 0) return
+  // A small printed part is upscaled a lot (#72), and both steps cost the
+  // square of the scale: minutes for a 16 px logo (#85). Past 4 cells per
+  // source pixel the bilinear upscale is smooth, not noisy, so a wider
+  // window gains nothing.
+  scale = Math.min(scale, SMOOTH_MAX_SCALE)
   const t = Math.min(100, strength) / 50
   const beta = SMOOTH_BETA * t * t
   const centers = new Float32Array(k * 3)
@@ -444,7 +451,7 @@ export function smoothLabels(
 }
 
 /** Squared Lab distance from `p` to the segment between centers a and b. */
-function blendDist2(p: Float32Array, c: Float32Array, a: number, b: number): number {
+export function blendDist2(p: Float32Array, c: Float32Array, a: number, b: number): number {
   const ax = c[a * 3], ay = c[a * 3 + 1], az = c[a * 3 + 2]
   const ux = c[b * 3] - ax, uy = c[b * 3 + 1] - ay, uz = c[b * 3 + 2] - az
   const len2 = ux * ux + uy * uy + uz * uz
@@ -622,6 +629,13 @@ export function survivingColors(
  * pixel takes the one bordering color nearest the area's average: split pixel
  * by pixel, a solid orange between dark brown and light blue came out streaked
  * with both.
+ *
+ * `keyed` marks the cells a transparent color cleared (#38): an area bordered
+ * more by those than by kept colors goes clear too, or a checker square removed
+ * between cleared squares was filled with some kept grey (#53). The image's own
+ * alpha and the outside of the outline never count, so removing a rim along a
+ * PNG's alpha never cuts into the outline. Only areas holding a color the user
+ * removed (`chosen`): a cleared color's edge blends still fold into the kept side.
  */
 export function reassignRemoved(
   index: Uint8Array,
@@ -630,6 +644,8 @@ export function reassignRemoved(
   colors: RGB[],
   removed: ReadonlySet<number>,
   keep: number[],
+  keyed: Uint8Array | null = null,
+  chosen: ReadonlySet<number> = removed,
 ): void {
   const centers = new Float32Array(colors.length * 3)
   colors.forEach((c, i) => rgbToLab(c.r, c.g, c.b, centers, i * 3))
@@ -649,6 +665,9 @@ export function reassignRemoved(
     area.push(start)
     seen[start] = 1
     let mask = 0
+    let solid = 0
+    let holes = 0
+    let own = chosen.has(index[start])
     for (let n = 0; n < area.length; n++) {
       const p = area[n]
       const x = p % width
@@ -657,8 +676,16 @@ export function reassignRemoved(
         if (removed.has(index[q])) {
           seen[q] = 1
           area.push(q)
-        } else if (kept.has(index[q])) mask |= 1 << index[q]
+          own ||= chosen.has(index[q])
+        } else if (kept.has(index[q])) {
+          mask |= 1 << index[q]
+          solid++
+        } else if (keyed?.[q]) holes++
       }
+    }
+    if (own && holes > solid) {
+      for (const p of area) index[p] = NO_MATERIAL
+      continue
     }
     // Enclosed by holes or the image edge alone: any kept color will do.
     if (mask === 0) mask = everywhere

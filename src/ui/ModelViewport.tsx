@@ -1,22 +1,15 @@
-import {
-  useCallback,
-  useEffect,
-  useRef,
-  type KeyboardEvent as ReactKeyboardEvent,
-  type PointerEvent as ReactPointerEvent,
-} from 'react'
+import { useCallback, useEffect, useRef } from 'react'
 import * as THREE from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { toRenderArrays } from '../core/mesh'
-import { placedFrom } from '../core/pipeline'
-import type { Mirror, Transform } from '../core/types'
 import { IconClose, IconExport, IconFit, IconLayers } from './Icons'
 import { Button, InlineNotice, SegmentedControl } from './primitives'
 import { useApp, type ModelView } from '../state/store'
 
 /** Column 4: the orbitable model. Left drag orbits, right drag pans, wheel
  *  zooms; Front / Back / Iso jump to a preset. The model is built on demand
- *  (#26): after a change the last one stays, dimmed, until Render model. */
+ *  (#26): after a change the last one stays, dimmed, until Render model (the
+ *  image preview's export bar). */
 
 const VIEW_DIRECTIONS: Record<ModelView, THREE.Vector3> = {
   front: new THREE.Vector3(0, 0, 1),
@@ -40,7 +33,6 @@ export function ModelViewport() {
   const running = useApp((s) => s.running)
   const autoRender = useApp((s) => s.autoRender)
   const setAutoRender = useApp((s) => s.setAutoRender)
-  const renderModel = useApp((s) => s.renderModel)
   const closeOutput = useApp((s) => s.closeOutput)
   const exporting = useApp((s) => s.exporting)
   const export3mf = useApp((s) => s.export3mf)
@@ -58,32 +50,6 @@ export function ModelViewport() {
   const modelViewRef = useRef<ModelView>(modelView)
   modelViewRef.current = modelView
 
-  // Placement gizmo for the selected image, lying on the face it lands on.
-  // Only B moves: A is the base and holds the shape. Hidden while B is locked
-  // to the base's reverse (the settings column says why).
-  const images = useApp((s) => s.images)
-  const selectedSide = useApp((s) => s.selectedSide)
-  const settings = useApp((s) => s.settings)
-  const patchSettings = useApp((s) => s.patchSettings)
-  const parts = useRef<GizmoParts>({ svg: null, box: null, stem: null, rot: null, handles: [] })
-  const placement = useRef<Placement | null>(null)
-  placement.current =
-    result?.bFit && images.b && selectedSide === 'b' && !result.bReverse
-      ? {
-          fit: result.bFit,
-          transform: settings.secondary.transform,
-          mirror: result.placement === 'back' ? result.mirror : 'none',
-          zFace: result.placement === 'back' ? 0 : result.bounds.z,
-          W: result.bounds.x,
-          H: result.bounds.y,
-          gw: result.faceA.width,
-          gh: result.faceA.height,
-          onChange: (transform) =>
-            patchSettings({ secondary: { ...useApp.getState().settings.secondary, transform } }),
-        }
-      : null
-  const drag = useRef<{ mode: DragMode; from: { x: number; y: number }; t0: Transform } | null>(null)
-
   const requestRender = useCallback(() => {
     if (frame.current) return
     frame.current = requestAnimationFrame(() => {
@@ -92,53 +58,8 @@ export function ModelViewport() {
       if (!s) return
       s.renderer.render(s.scene, s.camera)
       drawGizmo(s.camera, gizmo.current)
-      layoutPlacement(s, parts.current, placement.current)
     })
   }, [])
-
-  // The fields and the gizmo are one value: relayout whenever it changes.
-  useEffect(requestRender, [settings.secondary.transform, result, selectedSide, requestRender])
-
-  const startDrag = (mode: DragMode) => (e: ReactPointerEvent<SVGElement>) => {
-    const s = stage.current
-    const p = placement.current
-    if (e.button !== 0 || !s || !p) return
-    const from = pickGrid(s, p, e)
-    if (!from) return
-    e.stopPropagation()
-    e.currentTarget.setPointerCapture(e.pointerId)
-    drag.current = { mode, from, t0: p.transform }
-    useApp.getState().setDragging(true)
-  }
-  const onDrag = (e: ReactPointerEvent<SVGElement>) => {
-    const s = stage.current
-    const p = placement.current
-    const d = drag.current
-    if (!s || !p || !d) return
-    const to = pickGrid(s, p, e)
-    if (to) p.onChange(dragTo(p, d.mode, d.from, to, d.t0))
-  }
-  const endDrag = () => {
-    if (!drag.current) return
-    drag.current = null
-    // Letting go runs once more at full quality.
-    useApp.getState().setDragging(false)
-  }
-  const onKey = (e: ReactKeyboardEvent) => {
-    const p = placement.current
-    const dir: Record<string, [number, number]> = {
-      ArrowLeft: [-1, 0],
-      ArrowRight: [1, 0],
-      ArrowUp: [0, -1],
-      ArrowDown: [0, 1],
-    }
-    const v = dir[e.key]
-    if (!p || !v) return
-    e.preventDefault()
-    // 1 mm per press, 5 with Shift, in the direction seen on the face.
-    const step = (e.shiftKey ? 5 : 1) / (p.W / p.gw)
-    p.onChange(dragTo(p, 'move', { x: 0, y: 0 }, { x: v[0] * step, y: v[1] * step }, p.transform))
-  }
 
   // One-time scene setup.
   useEffect(() => {
@@ -186,7 +107,6 @@ export function ModelViewport() {
         s.controls.update()
         s.renderer.render(s.scene, s.camera)
         drawGizmo(s.camera, gizmo.current)
-        layoutPlacement(s, parts.current, placement.current)
       }
       raf = requestAnimationFrame(tick)
     }
@@ -293,13 +213,7 @@ export function ModelViewport() {
             <div className="sp-empty">
               <IconLayers />
               <div>No model yet.</div>
-              {result ? (
-                <Button variant="primary" disabled={running} onClick={() => void renderModel()}>
-                  Render model
-                </Button>
-              ) : (
-                <div className="sp-meta">Add an image, then render its model here.</div>
-              )}
+              {!result && <div className="sp-meta">Add an image, then render its model here.</div>}
             </div>
           )}
 
@@ -308,9 +222,6 @@ export function ModelViewport() {
               {stale && (
                 <div className="sp-vp-bar" style={{ top: 48, justifyContent: 'center', gap: 'var(--space-2)' }}>
                   <InlineNotice kind="warning" lead="Out of date." />
-                  <Button variant="primary" disabled={running} onClick={() => void renderModel()}>
-                    Render model
-                  </Button>
                 </div>
               )}
               <div className="sp-vp-bar">
@@ -324,9 +235,6 @@ export function ModelViewport() {
                   ]}
                   onChange={setModelView}
                 />
-                {images.b && selectedSide === 'a' && (
-                  <span className="sp-pill">A holds the shape. Select B to move it.</span>
-                )}
                 <Button
                   variant="ghost"
                   icon={<IconFit />}
@@ -338,45 +246,6 @@ export function ModelViewport() {
                   }}
                 />
               </div>
-
-              {/* Laid out imperatively each frame by layoutPlacement. */}
-              <svg
-                ref={(el) => void (parts.current.svg = el)}
-                className="sp-gizmo"
-                width="100%"
-                height="100%"
-                onPointerMove={onDrag}
-                onPointerUp={endDrag}
-                onPointerCancel={endDrag}
-              >
-                <polygon
-                  ref={(el) => void (parts.current.box = el)}
-                  className="sp-gizmo-box"
-                  tabIndex={0}
-                  role="slider"
-                  aria-label="Image B placement. Drag to move; arrow keys move it, Shift for 5 mm steps"
-                  aria-valuetext={`${settings.secondary.transform.xMm} mm, ${settings.secondary.transform.yMm} mm`}
-                  onPointerDown={startDrag('move')}
-                  onKeyDown={onKey}
-                />
-                <line ref={(el) => void (parts.current.stem = el)} className="sp-gizmo-stem" />
-                <circle
-                  ref={(el) => void (parts.current.rot = el)}
-                  className="sp-gizmo-rot"
-                  r={5}
-                  onPointerDown={startDrag('rotate')}
-                />
-                {[0, 1, 2, 3].map((i) => (
-                  <rect
-                    key={i}
-                    ref={(el) => void (parts.current.handles[i] = el)}
-                    className="sp-gizmo-handle"
-                    width={8}
-                    height={8}
-                    onPointerDown={startDrag('scale')}
-                  />
-                ))}
-              </svg>
 
               {/* Axis gizmo: X red, Y green, Z blue — the 3D convention, not
                   UI status colors. */}
@@ -418,134 +287,6 @@ export function ModelViewport() {
       </div>
     </section>
   )
-}
-
-/** What the placement gizmo needs, refreshed every React render. */
-interface Placement {
-  fit: { w: number; h: number }
-  transform: Transform
-  mirror: Mirror
-  /** z of the face B lands on: the top for Merge, 0 for the back face */
-  zFace: number
-  /** model width / height in mm, and the grid they are cut into */
-  W: number
-  H: number
-  gw: number
-  gh: number
-  onChange(t: Transform): void
-}
-
-interface GizmoParts {
-  svg: SVGSVGElement | null
-  box: SVGPolygonElement | null
-  stem: SVGLineElement | null
-  rot: SVGCircleElement | null
-  handles: (SVGRectElement | null)[]
-}
-
-const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v))
-const round = (v: number, k: number) => Math.round(v * k) / k
-const wrapDeg = (d: number) => ((((d + 180) % 360) + 360) % 360) - 180
-
-/** The placed box on the face, in grid pixels (y down), mirror applied. */
-function displayBox(p: Placement) {
-  const hflip = p.mirror === 'horizontal'
-  const vflip = p.mirror === 'vertical'
-  const at = placedFrom(p.transform, p.fit, { width: p.gw, height: p.gh }, p.W)
-  const cx = hflip ? p.gw - at.cx : at.cx
-  const cy = vflip ? p.gh - at.cy : at.cy
-  const rad = ((hflip || vflip ? -at.rotationDeg : at.rotationDeg) * Math.PI) / 180
-  const cos = Math.cos(rad)
-  const sin = Math.sin(rad)
-  /** local box offset -> grid point */
-  const pt = (u: number, v: number) => ({ x: cx + u * cos - v * sin, y: cy + u * sin + v * cos })
-  return { cx, cy, w: at.w, h: at.h, pt, hflip, vflip }
-}
-
-const toWorld = (p: Placement, gx: number, gy: number) => {
-  const cell = p.W / p.gw
-  return new THREE.Vector3(gx * cell - p.W / 2, p.H / 2 - gy * cell, p.zFace)
-}
-
-/** Lay the SVG gizmo over the model: project the box from its face. */
-function layoutPlacement(s: Stage, parts: GizmoParts, p: Placement | null): void {
-  const { svg, box, stem, rot, handles } = parts
-  if (!svg || !box || !stem || !rot) return
-  const camera = s.camera
-  // Only while the face points at the camera.
-  const facing = p && (p.zFace > 0 ? camera.position.z > p.zFace : camera.position.z < 0)
-  svg.style.display = p && facing ? '' : 'none'
-  if (!p || !facing) return
-
-  const cw = s.renderer.domElement.clientWidth
-  const ch = s.renderer.domElement.clientHeight
-  const screen = (g: { x: number; y: number }) => {
-    const v = toWorld(p, g.x, g.y).project(camera)
-    return { x: ((v.x + 1) / 2) * cw, y: ((1 - v.y) / 2) * ch }
-  }
-  const b = displayBox(p)
-  const corners = [
-    [-1, -1],
-    [1, -1],
-    [1, 1],
-    [-1, 1],
-  ].map(([u, v]) => screen(b.pt((u * b.w) / 2, (v * b.h) / 2)))
-  box.setAttribute('points', corners.map((c) => `${c.x},${c.y}`).join(' '))
-  corners.forEach((c, i) => {
-    handles[i]?.setAttribute('x', String(c.x - 4))
-    handles[i]?.setAttribute('y', String(c.y - 4))
-  })
-
-  // The stem carries on outward from the top edge, 16px on screen.
-  const mid = screen(b.pt(0, -b.h / 2))
-  const centre = screen(b.pt(0, 0))
-  const len = Math.hypot(mid.x - centre.x, mid.y - centre.y) || 1
-  const tip = { x: mid.x + ((mid.x - centre.x) / len) * 16, y: mid.y + ((mid.y - centre.y) / len) * 16 }
-  stem.setAttribute('x1', String(mid.x))
-  stem.setAttribute('y1', String(mid.y))
-  stem.setAttribute('x2', String(tip.x))
-  stem.setAttribute('y2', String(tip.y))
-  rot.setAttribute('cx', String(tip.x))
-  rot.setAttribute('cy', String(tip.y))
-}
-
-const raycaster = new THREE.Raycaster()
-
-/** Pointer -> grid pixel on the face's plane: exact, at any zoom or angle. */
-function pickGrid(s: Stage, p: Placement, e: { clientX: number; clientY: number }) {
-  const r = s.renderer.domElement.getBoundingClientRect()
-  const ndc = new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1)
-  raycaster.setFromCamera(ndc, s.camera)
-  const hit = raycaster.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 0, 1), -p.zFace), new THREE.Vector3())
-  if (!hit) return null
-  const cell = p.W / p.gw
-  return { x: (hit.x + p.W / 2) / cell, y: (p.H / 2 - hit.y) / cell }
-}
-
-type DragMode = 'move' | 'scale' | 'rotate'
-
-/** A drag on the face, in grid pixels, as a new stored transform. */
-function dragTo(p: Placement, mode: DragMode, from: { x: number; y: number }, to: { x: number; y: number }, t0: Transform): Transform {
-  const b = displayBox({ ...p, transform: t0 })
-  const cell = p.W / p.gw
-  if (mode === 'move') {
-    const dx = to.x - from.x
-    const dy = to.y - from.y
-    return {
-      ...t0,
-      xMm: round(t0.xMm + (b.hflip ? -dx : dx) * cell, 10),
-      yMm: round(t0.yMm + (b.vflip ? -dy : dy) * cell, 10),
-    }
-  }
-  if (mode === 'scale') {
-    const r0 = Math.hypot(from.x - b.cx, from.y - b.cy) || 1
-    const r1 = Math.hypot(to.x - b.cx, to.y - b.cy)
-    return { ...t0, scale: round(clamp(t0.scale * (r1 / r0), 0.05, 20), 1000) }
-  }
-  const a0 = Math.atan2(from.y - b.cy, from.x - b.cx)
-  const a1 = Math.atan2(to.y - b.cy, to.x - b.cx)
-  const delta = ((a1 - a0) * 180) / Math.PI
-  return { ...t0, rotationDeg: round(wrapDeg(t0.rotationDeg + (b.hflip || b.vflip ? -delta : delta)), 10) }
 }
 
 function disposeGroup(group: THREE.Group): void {

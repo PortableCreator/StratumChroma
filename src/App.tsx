@@ -5,7 +5,9 @@ import { ImageViewport } from './ui/ImageViewport'
 import { ModelViewport } from './ui/ModelViewport'
 import { SvgViewport } from './ui/SvgViewport'
 import { Button } from './ui/primitives'
-import { IconRedo, IconUndo } from './ui/Icons'
+import { IconHelp, IconRedo, IconUndo } from './ui/Icons'
+import { Tour, TOUR_SEEN } from './ui/Tour'
+import { Dialog } from './ui/Dialog'
 import { isDirty, useApp } from './state/store'
 
 /** The window: a title bar over four fixed-order columns. */
@@ -23,6 +25,10 @@ export default function App() {
   const importFromBytes = useApp((s) => s.importFromBytes)
   const setStatus = useApp((s) => s.setStatus)
   const [dropping, setDropping] = useState(false)
+  // The first launch shows the tour; Take the tour starts it again (#62).
+  const [touring, setTouring] = useState(() => !localStorage.getItem(TOUR_SEEN))
+  // Take the tour while it is open starts it again, from step 1.
+  const [tourRun, setTourRun] = useState(0)
   const canUndo = useApp((s) => s.past.length > 0)
   const canRedo = useApp((s) => s.future.length > 0)
   const undo = useApp((s) => s.undo)
@@ -106,8 +112,14 @@ export default function App() {
           )}
         </span>
         <span className="sp-row" style={{ gap: 2, flexWrap: 'nowrap' }}>
+          <Button variant="ghost" icon={<IconHelp />} ariaLabel="Take the tour" title="Take the tour" onClick={() => {
+            setTouring(true)
+            setTourRun((n) => n + 1)
+          }} />
+          <span data-tour="history" className="sp-row" style={{ gap: 2, flexWrap: 'nowrap' }}>
           <Button variant="ghost" icon={<IconUndo />} ariaLabel="Undo" title="Undo (Ctrl+Z)" disabled={!canUndo} onClick={undo} />
           <Button variant="ghost" icon={<IconRedo />} ariaLabel="Redo" title="Redo (Ctrl+Y)" disabled={!canRedo} onClick={redo} />
+          </span>
         </span>
       </div>
 
@@ -117,6 +129,8 @@ export default function App() {
         <ImageViewport />
         {outputOpen && (svgMode ? <SvgViewport /> : <ModelViewport />)}
       </div>
+      {touring && <Tour key={tourRun} onClose={() => setTouring(false)} />}
+      <Dialog />
     </div>
   )
 }

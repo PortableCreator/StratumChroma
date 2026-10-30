@@ -1,5 +1,5 @@
 import type { Grid } from './compose'
-import type { ShapeSettings } from './types'
+import type { ShapeSettings, SizeSettings } from './types'
 
 /**
  * Parametric outlines. A shape is rasterised to a 0/1 mask over the working
@@ -7,12 +7,13 @@ import type { ShapeSettings } from './types'
  * hole are exact rather than inherited from someone's image editing.
  */
 
-/** Height of the shape's bounding box for a given model width. */
-export function shapeHeightMm(shape: ShapeSettings, widthMm: number): number {
-  if (shape.kind === 'circle') return widthMm
+/** Height of the shape's bounding box (#72): linked, a circle and a hexagon
+ *  keep their own aspect; anything else is Size's Height. */
+export function shapeHeightMm(shape: ShapeSettings, size: SizeSettings): number {
+  if (size.linked && shape.kind === 'circle') return size.widthMm
   // Flat-top regular hexagon, vertex to vertex across the width.
-  if (shape.kind === 'hexagon') return (widthMm * Math.sqrt(3)) / 2
-  return Math.max(1, shape.heightMm)
+  if (size.linked && shape.kind === 'hexagon') return (size.widthMm * Math.sqrt(3)) / 2
+  return Math.max(1, size.heightMm)
 }
 
 /** Grid for a shape: the longest edge gets `resolution` pixels. */
@@ -33,15 +34,13 @@ function inRoundBox(px: number, py: number, bx: number, by: number, r: number): 
 }
 
 /** Analytic area in mm², hole excluded. Used by verify to check the raster. */
-export function shapeAreaMm2(shape: ShapeSettings, widthMm: number): number {
-  const w = widthMm
-  const h = shapeHeightMm(shape, widthMm)
+export function shapeAreaMm2(shape: ShapeSettings, w: number, h: number): number {
   const cornerLoss = (r: number) => (4 - Math.PI) * r * r
   switch (shape.kind) {
     case 'circle':
-      return (Math.PI * w * w) / 4
+      return (Math.PI * w * h) / 4
     case 'hexagon':
-      return ((3 * Math.sqrt(3)) / 8) * w * w
+      return (3 / 4) * w * h
     case 'rounded-rect':
       return w * h - cornerLoss(Math.min(shape.cornerMm, w / 2, h / 2))
     case 'tag': {
@@ -55,11 +54,15 @@ export function shapeAreaMm2(shape: ShapeSettings, widthMm: number): number {
 }
 
 /** 1 inside the shape, 0 outside or inside the hole. */
-export function shapeMask(shape: ShapeSettings, grid: Grid, widthMm: number): Uint8Array {
+export function shapeMask(shape: ShapeSettings, grid: Grid, widthMm: number, heightMm: number): Uint8Array {
   const { width: gw, height: gh } = grid
-  const cell = widthMm / gw
+  // Cells may be a hair off square, so the grid spans exactly W x H.
+  const cx = widthMm / gw
+  const cy = heightMm / gh
   const bx = widthMm / 2
-  const by = (gh * cell) / 2
+  const by = heightMm / 2
+  // Unlinked, a circle is an ellipse and a hexagon is stretched: test them with y scaled back.
+  const hexBy = (bx * Math.sqrt(3)) / 2
   const out = new Uint8Array(gw * gh)
 
   const { hole } = shape
@@ -68,17 +71,19 @@ export function shapeMask(shape: ShapeSettings, grid: Grid, widthMm: number): Ui
   const hy = hole.edge === 'top' ? -by + hole.insetMm : hole.edge === 'bottom' ? by - hole.insetMm : 0
 
   for (let y = 0; y < gh; y++) {
-    const py = (y + 0.5) * cell - by
+    const py = (y + 0.5) * cy - by
     for (let x = 0; x < gw; x++) {
-      const px = (x + 0.5) * cell - bx
+      const px = (x + 0.5) * cx - bx
       let inside: boolean
       switch (shape.kind) {
         case 'circle':
-          inside = px * px + py * py <= bx * bx
+          inside = (px / bx) ** 2 + (py / by) ** 2 <= 1
           break
-        case 'hexagon':
-          inside = Math.abs(py) <= by && Math.sqrt(3) * Math.abs(px) + Math.abs(py) <= Math.sqrt(3) * bx
+        case 'hexagon': {
+          const qy = (Math.abs(py) * hexBy) / by
+          inside = qy <= hexBy && Math.sqrt(3) * Math.abs(px) + qy <= Math.sqrt(3) * bx
           break
+        }
         case 'rounded-rect':
           inside = inRoundBox(px, py, bx, by, shape.cornerMm)
           break

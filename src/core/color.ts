@@ -96,3 +96,25 @@ export function lightness(r: number, g: number, b: number): number {
   rgbToLab(r, g, b, tmp, 0)
   return tmp[0]
 }
+
+/** An eyedropper pick (#56): within ΔE `maxDE` of a palette hex it snaps to
+ *  that exact hex, so screen rounding does not stop a merge; else it is kept. */
+export function snapHex(picked: string, targets: string[], maxDE = 1): string {
+  const p = parseHex(picked)
+  if (!p) return picked
+  const lab = new Float32Array(6)
+  rgbToLab(p.r, p.g, p.b, lab, 0)
+  let best = maxDE * maxDE
+  let out = toHex(p.r, p.g, p.b)
+  for (const hex of targets) {
+    const t = parseHex(hex)
+    if (!t) continue
+    rgbToLab(t.r, t.g, t.b, lab, 3)
+    const d = labDist2(lab, 0, lab, 3)
+    if (d <= best) {
+      best = d
+      out = toHex(t.r, t.g, t.b)
+    }
+  }
+  return out
+}

@@ -1,18 +1,20 @@
 The swatch list shows the colors extracted from the image, one row per color body in the 3MF.
 
 ## Anatomy (per 32px row)
-Chip (20px, `radius-sm`, `line-strong` inset ring so pale colors don't vanish), hex in `hex` style, a coverage bar in `ink-muted`, coverage % in `value`, and its filament ("T1"…): one per color, numbered by coverage, the same names the 3MF gives its bodies.
+Chip (20px, `radius-sm`, `line-strong` inset ring so pale colors don't vanish), hex in `hex` style, a coverage bar in `ink-muted`, coverage % in `value`, and its filament ("T1"…): one per color, numbered by coverage (a Shape's own base color is always the first row and T1), the same names the 3MF gives its bodies.
 
 ## Behaviour
 - Sorted by coverage, largest first. Rows sit on `bg-200` divided by `line`.
 - Click the chip to override the color with a picker (match a real filament); the row keeps the original hex as a tooltip.
-- Drag one row onto another to merge two colors into one body.
+- **Eyedropper** (#56): a pipette button at the start of the row, before the color chip, revealed with the drop buttons on hover or focus ("Pick a color for <hex> from the image"); the Base row and the `Shape` group's Base color have one too, always shown there. Clicking it arms it: it shows pressed (`aria-pressed`, `bg-300` with a `focus` ring) and stays visible, the image panes and the rows take a crosshair, and "Click a color in the image or the palette. Esc cancels." appears in `meta` under the list. Then a click on a **Result** pane takes the row color under it exactly, on an **Original** pane that pixel's color (snapped to a palette hex within ΔE 1), on another row that row's hex (Enter on a row's chip works from the keyboard). One pick is one override (one undo step) and disarms. A clear pixel or the row's own color does nothing; Esc, the button again or a click anywhere else cancels. While armed the hover fade below is off, so the panes show the real colors. It reads the app's own pixels, not the screen: the system dropper sampled faded or scaled pixels and missed the hex. A plain chip click still opens the picker. **Alt** is the shortcut ("Alt + click a color in the image to pick for it", in the button's tooltip): while it is held every row's eyedropper shows and the row of the color under the pointer in an image pane is marked `sp-swatch--target` (`bg-300`); Alt + click on a pane arms the row of the color under it, Alt + click on a row (chip included) arms that row, also while armed (it re-arms rather than picks). A clear or unmatched spot does nothing. Alt does nothing else: the app swallows it, so the window's menu mode never takes focus.
+- **Same hex, one color (#56):** rows that print the same hex (an override onto another row's hex, or two overrides alike) merge into one row with the summed coverage, one filament, one body and one SVG group. Undo splits them again. Make transparent (here and in Image settings' chips), × and a new color (chip or eyedropper) apply to all of a merged row's parts, so it recolors as one.
 - Two ways to drop a color, both revealed on hover or focus, in either mode:
   - **Make transparent** (a struck-square icon, #38): the color becomes clear in the base and a merged image. Its areas leave the SVG and the model (a hole on the base, the base showing through an added image), and nothing grows into them. For an SVG's background (a slicer imports an SVG's whole outline as one part) and an added image's background.
   - **×, remove:** the color folds into its neighbours, for cleaning up the palette.
+- A `Shape`'s **base color** (when it is not one of the image's colors) is a row of its own, always the first row and T1 (it does not depend on the image, so it stays put): "Base" in `ink-faint` where the two drop buttons go, and no drops, since it is not in the image. Its chip opens the picker on the base color itself (the `Shape` group's Base color), not an override.
 - A transparent color **keeps its row, in place**, shown as transparent: a checkerboard chip, its hex, "Transparent" where the coverage bar was, no filament (it prints nothing), and a restore button (↺) instead of the ×. **Restore all** brings back removed and transparent colors alike.
 - The chip colors are the user's data. Never reuse them for UI chrome.
 - Hover or focus a row to find that color: in every image view, every other color fades to 15% so its pixels stand out over the checkerboard. Leaving the row restores the view. The highlight is a lens on the image only; it never changes the result or the model.
 
 ## Consumer provides
-an array of { hex, coverage, slot }, and handlers for override, remove and merge.
+an array of { hex, coverage, slot }, and handlers for override and remove (merging follows from the hex).

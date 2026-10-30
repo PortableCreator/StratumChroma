@@ -6,8 +6,17 @@ import { buildProject, parseProject } from '../core/project'
 import { svgDocument, type SvgArt } from '../core/svg'
 import type { OpenedProject, RecentProject } from '../../electron/preload'
 import { DEFAULT_CLEANUP, DEFAULT_SETTINGS, cleanupOf, type Cleanup, type RGB, type Mirror, type Placement, type Settings, type Side } from '../core/types'
+import { toHex } from '../core/color'
+import { shapeHeightMm } from '../core/shapes'
 
-export const APP_VERSION = '0.2.0'
+export const APP_VERSION = '0.3.0'
+
+/** A question for the Dialog (#70); the last action is the primary. */
+export interface Question {
+  title: string
+  body: string
+  actions: { id: string; label: string }[]
+}
 
 export interface ImageSlot {
   name: string
@@ -61,11 +70,30 @@ interface AppState {
   modelView: ModelView
   /** column 1 expanded; it starts as the collapsed icon rail */
   libraryOpen: boolean
+  /** mm rulers and their guides on the image panes (#65); remembered */
+  rulers: boolean
   /** swatch under the pointer or focus; the image view fades every other color */
   focusColor: RGB | null
+  /** a Background only chip (#63): only its part reaching the edge, through these keyed colors */
+  focusEdge: RGB[] | null
   selectedSide: Side
   /** the image whose settings are open in place of the model view (#25) */
   editing: Side | null
+  /** the eyedropper is armed for a palette row or the Shape's base (#56) */
+  picking: { index: number } | { base: true } | null
+  /** Alt is held (#56): every eyedropper shows, and Alt + click arms one */
+  altHeld: boolean
+  /** the question the Dialog is showing (#70), answered through `ask` */
+  question: (Question & { answer(id: string): void }) | null
+  /** show a themed dialog and wait for the button pressed (`cancel` on Esc) */
+  ask(q: Question): Promise<string>
+  /** the window's close button with unsaved changes: ask, then close */
+  requestClose(): Promise<void>
+  /** Max colors as set from the image when side A was loaded (#68), until a
+   *  new or opened project; the slider shows a note while it still holds */
+  autoColors: number | null
+  /** while Alt is held, the row hex under the pointer in an image pane */
+  altHex: string | null
 
   importImage(): Promise<void>
   importFromBytes(bytes: Uint8Array, name: string, path: string | null): Promise<void>
@@ -79,10 +107,12 @@ interface AppState {
   patchSettings(patch: Partial<Settings>): void
   /** one image's clean-up sliders (#36) */
   patchCleanup(side: Side, patch: Partial<Cleanup>): void
+  /** Width, Height or the link between them (#72) */
+  setSize(patch: Partial<Pick<Settings['size'], 'widthMm' | 'heightMm' | 'linked'>>): void
   /** make a palette color clear, in A and in a merged B (#38) */
   makeTransparent(index: number): void
   /** make a color clear in one image, or bring it back (#38) */
-  toggleTransparent(side: Side, hex: string): void
+  toggleTransparent(side: Side, hexes: string[]): void
   /** bring a transparent color back in every image */
   restoreTransparent(hex: string): void
   setPlacement(placement: Placement): void
@@ -97,6 +127,9 @@ interface AppState {
   /** build the model for the current state; resolves once it is up to date (or failed) */
   renderModel(): Promise<void>
   setAutoRender(on: boolean): void
+  setRulers(on: boolean): void
+  /** ruler guides (#65): undoable and saved, but display only, so no run */
+  setGuides(guides: Settings['guides']): void
   /** open column 4 and build what the mode makes: the SVG or the model */
   generate(): Promise<void>
   exportSvg(): Promise<void>
@@ -106,12 +139,14 @@ interface AppState {
 
   setModelView(v: ModelView): void
   toggleLibrary(): void
-  /** the model gizmo started or ended a drag; ending one runs at full quality */
-  setDragging(on: boolean): void
-  setFocusColor(c: RGB | null): void
+  /** a placement box started or ended a drag; ending one runs at full quality */
+  setFocusColor(c: RGB | null, edge?: RGB[] | null): void
+  setPicking(p: { index: number } | { base: true } | null): void
+  /** the armed eyedropper's pick: one override (or base color) write, then disarm */
+  pickColor(hex: string): void
   setStatus(s: Status | null): void
 
-  newProject(): void
+  newProject(): Promise<void>
   openProject(): Promise<void>
   openRecent(path: string): Promise<void>
   saveProject(): Promise<void>
@@ -126,6 +161,8 @@ interface AppState {
 type Edit = Pick<AppState, 'settings' | 'overrides'>
 
 const UNDO_LIMIT = 100
+/** localStorage key for the rulers toggle (#65) */
+const RULERS = 'stratumchroma.rulers'
 /** changes closer together than this are one step, so a slider drag undoes at once */
 const UNDO_BURST_MS = 500
 let lastEdit = 0
@@ -133,12 +170,13 @@ let restoring = false
 
 const client = new PipelineClient()
 
+/** Two settings that differ in the ruler guides alone (#65): display only, so no run. */
+const onlyGuides = (a: Settings, b: Settings) => a.guides !== b.guides && JSON.stringify({ ...a, guides: 0 }) === JSON.stringify({ ...b, guides: 0 })
+
 /** Debounced regenerate. The slider README asks for ~150ms. */
 let runTimer: ReturnType<typeof setTimeout> | null = null
 let inFlight = false
 let again = false
-/** a gizmo drag is under way: runs skip the debounce and are drafts */
-let dragging = false
 /** a model was asked for (Render model, Export, a drag ending) and not built yet */
 let wantModel = false
 let modelWaiters: (() => void)[] = []
@@ -167,13 +205,6 @@ function projectNameFrom(fileName: string): string {
 export const useApp = create<AppState>((set, get) => {
   function schedule(delay = 150): void {
     if (runTimer) clearTimeout(runTimer)
-    // A drag wants every step it can get, so it skips the debounce; the
-    // coalescing in regenerate keeps that to one run in flight.
-    if (dragging) {
-      runTimer = null
-      void regenerate()
-      return
-    }
     runTimer = setTimeout(() => {
       runTimer = null
       void regenerate()
@@ -201,10 +232,9 @@ export const useApp = create<AppState>((set, get) => {
     inFlight = true
     set({ running: true })
     try {
-      // A gizmo drag renders live: the user is looking at the model.
       const svgOpen = outputOpen && settings.mode === 'svg'
-      const withModel = (autoRender && outputOpen && settings.mode === '3d') || dragging || wantModel
-      const { result, model, svg } = await client.run(settings, overrides, dragging, withModel, svgOpen).done
+      const withModel = (autoRender && outputOpen && settings.mode === '3d') || wantModel
+      const { result, model, svg } = await client.run(settings, overrides, false, withModel, svgOpen).done
       set(model ? { result, model, modelStale: false } : { result, modelStale: true })
       if (svg) set({ svg })
       if (model) modelArrived()
@@ -268,10 +298,25 @@ export const useApp = create<AppState>((set, get) => {
     client.setImage(side, decoded.raw)
   }
 
-  /** Only unsaved changes are worth a question; a fresh or just-saved project isn't. */
-  function confirmDiscard(): boolean {
+  /** Only unsaved changes are worth a question; a fresh or just-saved project
+   *  isn't. Save goes on only once the project is saved (#70). */
+  async function confirmDiscard(): Promise<boolean> {
     if (!isDirty(get())) return true
-    return window.confirm(`Discard the unsaved changes to ${get().projectName}?`)
+    const canSave = get().images.a !== null
+    const answer = await get().ask({
+      title: `Save changes to ${get().projectName}?`,
+      body: "Your changes will be lost if you don't save them.",
+      actions: [
+        { id: 'cancel', label: 'Cancel' },
+        { id: 'discard', label: "Don't save" },
+        ...(canSave ? [{ id: 'save', label: 'Save' }] : []),
+      ],
+    })
+    if (answer === 'save') {
+      await get().saveProject()
+      return !isDirty(get())
+    }
+    return answer === 'discard'
   }
 
   function clearImages(): void {
@@ -314,6 +359,7 @@ export const useApp = create<AppState>((set, get) => {
         projectName: projectNameFrom(fileName),
         projectPath: opened.path,
         selectedSide: slots.b ? 'b' : 'a',
+        autoColors: null,
         editing: null,
         status: null,
       })
@@ -354,9 +400,34 @@ export const useApp = create<AppState>((set, get) => {
 
     modelView: 'iso',
     libraryOpen: false,
+    rulers: localStorage.getItem(RULERS) === '1',
     focusColor: null,
+    focusEdge: null,
     selectedSide: 'a',
     editing: null,
+    picking: null,
+    altHeld: false,
+    question: null,
+
+    ask(q) {
+      return new Promise<string>((resolve) =>
+        set({
+          question: {
+            ...q,
+            answer: (id) => {
+              set({ question: null })
+              resolve(id)
+            },
+          },
+        }),
+      )
+    },
+
+    async requestClose() {
+      if (await confirmDiscard()) window.stratumchroma.closeWindow()
+    },
+    autoColors: null,
+    altHex: null,
 
     async importImage() {
       const picked = await window.stratumchroma.openImage()
@@ -381,8 +452,12 @@ export const useApp = create<AppState>((set, get) => {
         const side: Side = state.images.a ? 'b' : 'a'
         const previous = state.images[side]
         if (previous) URL.revokeObjectURL(previous.url)
+        const shapedB = side === 'b' && state.settings.shape.kind !== 'image'
 
         client.setImage(side, raw)
+        // A fresh side A sets Max colors from the image (#68); opening a
+        // project keeps its own, and a new B leaves the shared value alone.
+        const suggested = side === 'a' ? await client.suggestColors(state.settings).catch(() => null) : null
 
         set({
           images: { ...state.images, [side]: slot },
@@ -392,17 +467,21 @@ export const useApp = create<AppState>((set, get) => {
           // A fresh palette invalidates the depth order, the removals and the
           // color overrides — all three are keyed by cluster id.
           // An added B is in the image preview only until the user places it
-          // (#25), so it does not touch the palette yet.
+          // (#25), so it does not touch the palette yet; on a Shape's base it
+          // starts on the front (#52), which renumbers the clusters like A.
           settings:
-            side === 'a'
+            side === 'a' || shapedB
               ? {
                   ...state.settings,
+                  ...(suggested !== null && { maxColors: suggested }),
                   removedColors: [],
                   depth: { ...state.settings.depth, order: [], bandLayers: [] },
+                  ...(shapedB && { secondary: { ...state.settings.secondary, placement: 'merge' as const, cleanup: DEFAULT_CLEANUP } }),
                 }
               : // A new B is not placed yet (#25), and starts at the default clean-up (#36).
                 { ...state.settings, secondary: { ...state.settings.secondary, placement: 'none', cleanup: DEFAULT_CLEANUP } },
-          overrides: side === 'a' ? {} : state.overrides,
+          overrides: side === 'a' || shapedB ? {} : state.overrides,
+          ...(side === 'a' && { autoColors: suggested }),
           status: null,
         })
         schedule(0)
@@ -461,7 +540,16 @@ export const useApp = create<AppState>((set, get) => {
       set({
         images: { a: b, b: a },
         editing: editing && (editing === 'a' ? 'b' : 'a'),
-        settings: { ...s, ...s.secondary.cleanup, secondary: { ...s.secondary, cleanup: cleanupOf(s, 'a') } },
+        // Under a Shape each keeps its placement too (#52).
+        settings:
+          s.shape.kind === 'image'
+            ? { ...s, ...s.secondary.cleanup, secondary: { ...s.secondary, cleanup: cleanupOf(s, 'a') } }
+            : {
+                ...s,
+                ...s.secondary.cleanup,
+                shape: { ...s.shape, transform: s.secondary.transform },
+                secondary: { ...s.secondary, cleanup: cleanupOf(s, 'a'), transform: s.shape.transform },
+              },
       })
       void (async () => {
         await reloadInto('a', b)
@@ -491,9 +579,13 @@ export const useApp = create<AppState>((set, get) => {
         (patch.maxColors !== undefined && patch.maxColors !== current.maxColors) ||
         (patch.mergeDE !== undefined && patch.mergeDE !== current.mergeDE) ||
         (patch.regions !== undefined && patch.regions !== current.regions) ||
+        (patch.contrast !== undefined && patch.contrast !== current.contrast) ||
         (patch.noise !== undefined && patch.noise !== current.noise) ||
+        (patch.sharpen !== undefined && patch.sharpen !== current.sharpen) ||
         (patch.secondary !== undefined &&
-          (patch.secondary.cleanup.noise !== current.secondary.cleanup.noise ||
+          (patch.secondary.cleanup.contrast !== current.secondary.cleanup.contrast ||
+            patch.secondary.cleanup.noise !== current.secondary.cleanup.noise ||
+            patch.secondary.cleanup.sharpen !== current.secondary.cleanup.sharpen ||
             patch.secondary.cleanup.regions !== current.secondary.cleanup.regions))
       ) {
         next.removedColors = []
@@ -507,6 +599,28 @@ export const useApp = create<AppState>((set, get) => {
       schedule()
     },
 
+    setSize(patch) {
+      const { settings, result } = get()
+      const size = settings.size
+      // A size is positive and finite, or nothing changes (#87).
+      const ok = (v: number | undefined) => v === undefined || (Number.isFinite(v) && v > 0)
+      if (!ok(patch.widthMm) || !ok(patch.heightMm)) return
+      // The face as it shows: A's printed part (from the last run), a circle's or hexagon's own aspect, or the stored Height.
+      const shaped = settings.shape.kind !== 'image'
+      const raw = shaped ? shapeHeightMm(settings.shape, size) / size.widthMm : result ? result.aAspect : size.heightMm / size.widthMm
+      // A stored size that went bad (an older build's) must not spread: square until it is set again.
+      const aspect = Number.isFinite(raw) && raw > 0 ? raw : 1
+      const shown = { w: size.widthMm, h: size.linked ? size.widthMm * aspect : size.heightMm }
+      const r2 = (v: number) => Math.round(v * 100) / 100
+      const next = { ...size, ...patch }
+      // Unlinking keeps the size on screen; linked, one field moves the other by the aspect.
+      if (patch.linked === false) next.heightMm = r2(shown.h)
+      // Not clamped: fields commit per keystroke, and a clamped "6" of "60" would lose a rect's proportions.
+      else if (size.linked && patch.widthMm !== undefined) next.heightMm = r2(patch.widthMm * aspect)
+      else if (size.linked && patch.heightMm !== undefined) next.widthMm = r2(patch.heightMm / aspect)
+      get().patchSettings({ size: next })
+    },
+
     patchCleanup(side, patch) {
       const s = get().settings
       if (side === 'a') get().patchSettings(patch)
@@ -515,11 +629,14 @@ export const useApp = create<AppState>((set, get) => {
 
     makeTransparent(index) {
       const { settings, result, images } = get()
-      if ((result?.palette.length ?? 0) <= 1) return
-      const center = result?.palette.find((p) => p.index === index)?.center
-      if (!center) return
+      if ((result?.palette.filter((p) => !p.base).length ?? 0) <= 1) return
+      const entry = result?.palette.find((p) => p.index === index)
+      // A Shape's base is not in the image, so it cannot be cleared (#52).
+      if (!entry || entry.base) return
+      // Every cluster printing as this row's hex (#56).
+      const centers = [...new Set((entry.members ?? [entry.index]).map((c) => result!.printed[c]).map((rgb) => toHex(rgb.r, rgb.g, rgb.b)))]
       // Clear in A and in a merged B: the color as it shows on the face (#38).
-      const add = (list: string[]) => (list.includes(center) ? list : [...list, center])
+      const add = (list: string[]) => [...list, ...centers.filter((c) => !list.includes(c))]
       const bToo = images.b !== null && result?.placement === 'merge'
       const cleanup = settings.secondary.cleanup
       get().patchSettings({
@@ -528,9 +645,11 @@ export const useApp = create<AppState>((set, get) => {
       })
     },
 
-    toggleTransparent(side, hex) {
+    toggleTransparent(side, hexes) {
+      // A merged row (#56) passes every member's hex: all go clear, or all come back.
       const list = cleanupOf(get().settings, side).transparent
-      get().patchCleanup(side, { transparent: list.includes(hex) ? list.filter((h) => h !== hex) : [...list, hex] })
+      const clear = hexes.every((h) => list.includes(h))
+      get().patchCleanup(side, { transparent: clear ? list.filter((h) => !hexes.includes(h)) : [...list, ...hexes.filter((h) => !list.includes(h))] })
     },
 
     restoreTransparent(hex) {
@@ -594,19 +713,25 @@ export const useApp = create<AppState>((set, get) => {
     },
 
     overrideColor(index, hex) {
-      set({ overrides: { ...get().overrides, [index]: hex } })
+      // A merged row (#56) recolors as one: writing only its own cluster left the
+      // others on their old override, so a second merge brought one back as a row.
+      const members = get().result?.palette.find((p) => p.index === index)?.members ?? [index]
+      set({ overrides: { ...get().overrides, ...Object.fromEntries(members.map((m) => [m, hex])) } })
       schedule(0)
     },
 
     removeColor(index) {
       const { settings, result } = get()
       if (settings.removedColors.includes(index)) return
-      // Never let the last color go.
-      if ((result?.palette.length ?? 0) <= 1) return
+      const entry = result?.palette.find((p) => p.index === index)
+      if (entry?.base) return
+      // Never let the last color go; a Shape's base is not one (#52).
+      if ((result?.palette.filter((p) => !p.base).length ?? 0) <= 1) return
       set({
         settings: {
           ...settings,
-          removedColors: [...settings.removedColors, index],
+          // A merged row (#56) goes with all its clusters.
+          removedColors: [...settings.removedColors, ...(entry?.members ?? [index])],
           // The depth stack is rebuilt from the surviving palette.
           depth: { ...settings.depth, order: [], bandLayers: [] },
         },
@@ -634,7 +759,7 @@ export const useApp = create<AppState>((set, get) => {
       set({ ...to, past: past.slice(0, -1), future: [...future, { settings, overrides }] })
       restoring = false
       lastEdit = 0
-      schedule(0)
+      if (!onlyGuides(settings, to.settings) || overrides !== to.overrides) schedule(0)
     },
 
     redo() {
@@ -645,22 +770,12 @@ export const useApp = create<AppState>((set, get) => {
       set({ ...to, future: future.slice(0, -1), past: [...past, { settings, overrides }] })
       restoring = false
       lastEdit = 0
-      schedule(0)
+      if (!onlyGuides(settings, to.settings) || overrides !== to.overrides) schedule(0)
     },
 
     setModelView(v) {
       set({ modelView: v })
     },
-    setDragging(on) {
-      if (dragging === on) return
-      dragging = on
-      // Letting go runs once more at full quality, and leaves the model up to date.
-      if (!on) {
-        wantModel = true
-        schedule(0)
-      }
-    },
-
     renderModel() {
       const { result, model, modelStale } = get()
       if (!result || (model && !modelStale && !inFlight && !runTimer)) return Promise.resolve()
@@ -710,18 +825,38 @@ export const useApp = create<AppState>((set, get) => {
       set({ autoRender: on })
       if (on && get().modelStale) void get().renderModel()
     },
+    setRulers(on) {
+      localStorage.setItem(RULERS, on ? '1' : '0')
+      set({ rulers: on })
+    },
+    setGuides(guides) {
+      set({ settings: { ...get().settings, guides } })
+    },
     toggleLibrary() {
       set({ libraryOpen: !get().libraryOpen })
     },
-    setFocusColor(c) {
-      set({ focusColor: c })
+    setFocusColor(c, edge = null) {
+      set({ focusColor: c, focusEdge: edge })
+    },
+    setPicking(p) {
+      set({ picking: p })
+    },
+    pickColor(hex) {
+      const { picking, settings, result } = get()
+      if (!picking) return
+      const own = 'base' in picking ? settings.shape.baseHex : result?.palette.find((p) => p.index === picking.index)?.hex
+      // Picking a row's own color does nothing; it stays armed.
+      if (hex.toLowerCase() === own?.toLowerCase()) return
+      set({ picking: null })
+      if ('base' in picking) get().patchSettings({ shape: { ...settings.shape, baseHex: hex } })
+      else get().overrideColor(picking.index, hex)
     },
     setStatus(s) {
       set({ status: s })
     },
 
-    newProject() {
-      if (!confirmDiscard()) return
+    async newProject() {
+      if (!(await confirmDiscard())) return
       clearImages()
       const empty = { images: { a: null, b: null }, settings: DEFAULT_SETTINGS, overrides: {} }
       set({
@@ -733,17 +868,18 @@ export const useApp = create<AppState>((set, get) => {
         status: null,
         selectedSide: 'a',
         editing: null,
+        autoColors: null,
       })
     },
 
     async openProject() {
-      if (!confirmDiscard()) return
+      if (!(await confirmDiscard())) return
       const opened = await window.stratumchroma.openProject()
       if (opened) await applyOpened(opened)
     },
 
     async openRecent(path) {
-      if (!confirmDiscard()) return
+      if (!(await confirmDiscard())) return
       await applyOpened(await window.stratumchroma.openProjectPath(path))
     },
 
@@ -848,6 +984,8 @@ useApp.subscribe((s, prev) => {
     if (s.images.a !== prev.images.a && (s.model || s.svg || s.outputOpen)) useApp.setState({ model: null, svg: null, outputOpen: false })
     // Undo steps hold cluster ids and placements for the images they were made on.
     if (s.past.length || s.future.length) useApp.setState({ past: [], future: [] })
+    // So does an armed eyedropper: its row index names a cluster of the old palette.
+    if (s.picking) useApp.setState({ picking: null })
     return
   }
   if (restoring || (s.settings === prev.settings && s.overrides === prev.overrides)) return
@@ -871,3 +1009,13 @@ export function isDirty(s: Pick<AppState, 'images' | 'settings' | 'overrides' | 
 export function useDepthBlocked(): boolean {
   return useApp((s) => s.result?.depthBlocked ?? depthIsBlocked(s.settings, s.images.b !== null))
 }
+
+// The main process asks before closing only while there are unsaved changes (#70).
+let lastDirty = false
+useApp.subscribe((s) => {
+  const d = isDirty(s)
+  if (d === lastDirty) return
+  lastDirty = d
+  window.stratumchroma.setDirty(d)
+})
+window.stratumchroma.onCloseRequested(() => void useApp.getState().requestClose())

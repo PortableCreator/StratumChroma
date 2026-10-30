@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { IconCheck, IconDanger, IconWarning } from './Icons'
 
 /** The small, stateless pieces of the design system: Button, Slider,
@@ -101,20 +101,32 @@ export function NumberField(props: {
   onCommit(value: number): void
 }) {
   const decimals = props.decimals ?? 2
+  const shown = Number(props.value.toFixed(decimals))
+  // What is typed, while it is typed: an empty or out-of-range entry is not
+  // committed (an empty Width made a linked Height infinite, #87), yet it
+  // stays in the field until the next keystroke or blur.
+  const [text, setText] = useState<string | null>(null)
+  // Changed from elsewhere (undo, a linked field): show the new value.
+  useEffect(() => setText((t) => (t !== null && Number(t) !== shown ? null : t)), [shown])
   return (
     <span className="sp-field" aria-disabled={props.disabled ? 'true' : undefined}>
       <input
         type="number"
-        value={Number(props.value.toFixed(decimals))}
+        value={text ?? shown}
         step={props.step ?? 0.01}
         min={props.min}
         max={props.max}
         disabled={props.disabled}
         aria-label={props.ariaLabel}
         onChange={(e) => {
-          const v = Number(e.target.value)
-          if (Number.isFinite(v)) props.onCommit(v)
+          const raw = e.target.value
+          setText(raw)
+          const v = Number(raw)
+          if (raw.trim() === '' || !Number.isFinite(v)) return
+          if ((props.min !== undefined && v < props.min) || (props.max !== undefined && v > props.max)) return
+          props.onCommit(v)
         }}
+        onBlur={() => setText(null)}
       />
       <span className="sp-unit">{props.unit}</span>
     </span>

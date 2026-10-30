@@ -59,10 +59,29 @@ function createWindow(): void {
     void mainWindow.loadFile(path.join(RENDERER_DIR, 'index.html'))
   }
 
+  // Unsaved changes: the renderer asks in its own dialog (#70) and closes
+  // the window itself once the answer allows it.
+  mainWindow.on('close', (e) => {
+    if (closing || !dirty) return
+    e.preventDefault()
+    mainWindow?.webContents.send('app:closeRequested')
+  })
+
   mainWindow.on('closed', () => {
     mainWindow = null
   })
 }
+
+/** The renderer's unsaved-changes flag, and a close it has allowed. */
+let dirty = false
+let closing = false
+ipcMain.on('app:dirty', (_e, value: boolean) => {
+  dirty = value
+})
+ipcMain.on('app:close', () => {
+  closing = true
+  mainWindow?.close()
+})
 
 nativeTheme.on('updated', () => {
   if (!mainWindow) return

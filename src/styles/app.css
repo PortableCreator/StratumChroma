@@ -134,6 +134,8 @@ body {
 .sp-vp-face { position: relative; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); place-items: center; min-width: 0; min-height: 0; width: 100%; height: 100%; }
 /* A pane's picture clears its label at the top and the zoom pill at the bottom. */
 .sp-vp-pane > .sp-vp-stage { inset: 32px var(--space-3); }
+/* Room for the mm rulers above and left of the picture (#65). */
+.sp-vp-pane > .sp-vp-stage.sp-vp-stage--rulers { inset: 48px var(--space-3) 32px 32px; }
 
 /* Empty states. */
 .sp-empty {
@@ -227,24 +229,6 @@ body {
 }
 .sp-imgrow .sp-selectwrap { grid-column: 1 / -1; }
 
-/* Swatch rows carry a drop button, revealed on hover or focus so the row
-   reads as data until you reach for it. */
-.sp-swatch { grid-template-columns: 20px 64px 1fr 40px auto auto auto; gap: var(--space-1); }
-.sp-swatch-drop svg { width: 12px; height: 12px; stroke: currentColor; fill: none; stroke-width: 1.5; }
-.sp-swatch-drop {
-  width: 18px; height: 18px; padding: 0;
-  display: grid; place-items: center;
-  border: 0; border-radius: var(--radius-sm);
-  background: transparent;
-  color: var(--ink-muted);
-  font: 400 15px/1 var(--font-sans);
-  cursor: pointer;
-  visibility: hidden;
-}
-.sp-swatch:hover .sp-swatch-drop,
-.sp-swatch:focus-within .sp-swatch-drop { visibility: visible; }
-.sp-swatch-drop:hover { background: var(--bg-300); color: var(--ink); }
-.sp-swatch-drop:disabled { color: var(--ink-faint); cursor: not-allowed; background: transparent; }
 
 /* Backing color picker: one chip per palette entry, pressed = selected. */
 .sp-chip-pick {

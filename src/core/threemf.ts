@@ -102,7 +102,7 @@ export function modelPart(opts: ModelPartOptions): PackagePart {
   for (const body of bodies) {
     const entry = byIndex.get(body.colorIndex)
     const hex = (entry?.hex ?? '#808080').replace('#', '').toUpperCase()
-    const name = entry ? `T${entry.slot} #${hex}` : `#${hex}`
+    const name = (entry ? `T${entry.slot} #${hex}` : `#${hex}`) + (body.back ? ' back' : '')
     out.push(`<base name="${xmlEscape(name)}" displaycolor="#${hex}FF"/>`)
   }
   out.push('</basematerials>')
@@ -158,7 +158,7 @@ export function slicerSettingsPart(opts: ModelPartOptions): PackagePart {
   ]
   opts.bodies.forEach((body, i) => {
     const entry = byIndex.get(body.colorIndex)
-    const name = entry ? `T${entry.slot} ${entry.hex.toUpperCase()}` : `body ${i + 1}`
+    const name = (entry ? `T${entry.slot} ${entry.hex.toUpperCase()}` : `body ${i + 1}`) + (body.back ? ' back' : '')
     out.push(
       `<part id="${2 + i}" subtype="normal_part">`,
       `<metadata key="name" value="${xmlEscape(name)}"/>`,

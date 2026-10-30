@@ -328,3 +328,55 @@ export function placeImage(src: RawImage, grid: Grid, at: Placed): Uint8ClampedA
   }
   return out
 }
+
+/** Source pixels [x0, x1) x [y0, y1). */
+export interface PixelBox {
+  x0: number
+  y0: number
+  x1: number
+  y1: number
+}
+
+/** The box round `img`'s printed part: alpha 128 and up, as the outline cuts it
+ *  (#72). The whole image when it has none, so a blank image still has a size. */
+const boxes = new WeakMap<RawImage, PixelBox>()
+export function alphaBox(img: RawImage): PixelBox {
+  const hit = boxes.get(img)
+  if (hit) return hit
+  const box = scanAlpha(img)
+  boxes.set(img, box)
+  return box
+}
+function scanAlpha(img: RawImage): PixelBox {
+  const { width: w, height: h, data } = img
+  let x0 = w
+  let y0 = h
+  let x1 = 0
+  let y1 = 0
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      if (data[(y * w + x) * 4 + 3] < 128) continue
+      if (x < x0) x0 = x
+      if (x >= x1) x1 = x + 1
+      if (y < y0) y0 = y
+      if (y >= y1) y1 = y + 1
+    }
+  }
+  return x1 > x0 ? { x0, y0, x1, y1 } : { x0: 0, y0: 0, x1: w, y1: h }
+}
+
+const crops = new WeakMap<RawImage, { key: string; out: RawImage }>()
+/** `img` cut to `box`; the image itself when the box is all of it. */
+export function cropRaw(img: RawImage, box: PixelBox): RawImage {
+  if (box.x0 === 0 && box.y0 === 0 && box.x1 === img.width && box.y1 === img.height) return img
+  const key = `${box.x0},${box.y0},${box.x1},${box.y1}`
+  const hit = crops.get(img)
+  if (hit?.key === key) return hit.out
+  const w = box.x1 - box.x0
+  const h = box.y1 - box.y0
+  const data = new Uint8ClampedArray(w * h * 4)
+  for (let y = 0; y < h; y++) data.set(img.data.subarray(((box.y0 + y) * img.width + box.x0) * 4, ((box.y0 + y) * img.width + box.x1) * 4), y * w * 4)
+  const out = { width: w, height: h, data }
+  crops.set(img, { key, out })
+  return out
+}

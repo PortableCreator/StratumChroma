@@ -1,5 +1,5 @@
 /// <reference lib="webworker" />
-import { buildModel, runImageStage, type BuiltModel, type ImageResult } from './pipeline'
+import { buildModel, runImageStage, suggestColors, type BuiltModel, type ImageResult } from './pipeline'
 import { writeBinaryStl } from './stl'
 import { traceSvg, type SvgArt } from './svg'
 import { buildPackage, type PackagePart } from './threemf'
@@ -23,12 +23,15 @@ export type WorkerRequest =
   | { type: 'model'; runId: number }
   | { type: 'export3mf'; runId: number; title: string; appVersion: string }
   | { type: 'exportStl'; runId: number; title: string }
+  /** Max colors for side A as just loaded (#68) */
+  | { type: 'suggest'; runId: number; settings: Settings }
 
 export type WorkerResponse =
   | { type: 'result'; runId: number; result: ImageResult; model: BuiltModel | null; svg: SvgArt | null }
   | { type: 'model'; runId: number; model: BuiltModel }
   | { type: 'parts'; runId: number; parts: PackagePart[] }
   | { type: 'stl'; runId: number; buffer: ArrayBuffer }
+  | { type: 'suggest'; runId: number; colors: number }
   | { type: 'error'; runId: number; message: string }
 
 const images: { a: RawImage | null; b: RawImage | null } = { a: null, b: null }
@@ -81,11 +84,19 @@ self.onmessage = async (event: MessageEvent<WorkerRequest>) => {
       if (model) lastModel = model
 
       const svg = msg.withSvg
-        ? traceSvg(result.faceA.index, result.faceA.width, result.faceA.height, result.palette, msg.settings.size.widthMm)
+        ? traceSvg(result.faceA.index, result.faceA.width, result.faceA.height, result.palette, result.bounds.x, result.bounds.y)
         : null
 
       const response: WorkerResponse = { type: 'result', runId: msg.runId, result, model, svg }
       ;(self as unknown as Worker).postMessage(response, transfersFor(result))
+      return
+    }
+
+    if (msg.type === 'suggest') {
+      if (!images.a) throw new Error('No image loaded')
+      await cvReady
+      const response: WorkerResponse = { type: 'suggest', runId: msg.runId, colors: suggestColors(images.a, msg.settings) }
+      ;(self as unknown as Worker).postMessage(response)
       return
     }
 

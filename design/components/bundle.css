@@ -55,10 +55,24 @@ body { margin: 0; padding: 16px; background: var(--bg-100); color: var(--ink); f
 
 /* SwatchList */
 .sp-swatches { display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: var(--radius-md); overflow: hidden; }
-.sp-swatch { display: grid; grid-template-columns: 20px 64px 1fr 40px auto; gap: var(--space-2); align-items: center; height: 32px; padding: 0 var(--space-2); background: var(--bg-200); border-top: 1px solid var(--line); }
+.sp-swatch { display: grid; grid-template-columns: 18px 20px 64px 1fr 40px auto 18px 18px; gap: var(--space-1); align-items: center; height: 32px; padding: 0 var(--space-2); background: var(--bg-200); border-top: 1px solid var(--line); }
 .sp-swatch:first-child { border-top: 0; }
 .sp-swatch--clear .sp-chip { background-color: var(--canvas); background-image: linear-gradient(45deg, var(--checker) 25%, transparent 25%, transparent 75%, var(--checker) 75%), linear-gradient(45deg, var(--checker) 25%, transparent 25%, transparent 75%, var(--checker) 75%); background-size: 8px 8px; background-position: 0 0, 4px 4px; }
 .sp-swatch--clear .sp-hex, .sp-swatch--clear .sp-pct { color: var(--ink-faint); }
+.sp-swatch--target { background: var(--bg-300); }
+/* Row actions: eyedropper, make transparent, remove; revealed on hover or
+   focus so the row reads as data until you reach for it. */
+.sp-swatch-drop svg { width: 12px; height: 12px; stroke: currentColor; fill: none; stroke-width: 1.5; }
+.sp-swatch-drop { width: 18px; height: 18px; padding: 0; display: grid; place-items: center; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--ink-muted); font: 400 15px/1 var(--font-sans); cursor: pointer; visibility: hidden; }
+.sp-swatch:hover .sp-swatch-drop, .sp-swatch:focus-within .sp-swatch-drop { visibility: visible; }
+.sp-swatch-drop:hover { background: var(--bg-300); color: var(--ink); }
+/* The eyedropper (#56): pressed while armed; the image panes and the rows take a crosshair until a pick, Esc or a click elsewhere. */
+.sp-swatch-drop[aria-pressed="true"] { visibility: visible; background: var(--bg-300); color: var(--ink); box-shadow: inset 0 0 0 1px var(--focus); }
+body.sp-picking .sp-vp-face canvas, body.sp-picking .sp-swatch, body.sp-picking .sp-swatch * { cursor: crosshair; }
+.sp-loupe { position: fixed; z-index: 1000; pointer-events: none; display: flex; flex-direction: column; align-items: center; gap: var(--space-1); }
+.sp-loupe-zoom { width: 120px; height: 120px; border-radius: 50%; background: var(--canvas); box-shadow: 0 0 0 2px var(--focus), var(--shadow-flyout); }
+.sp-loupe-hex { padding: 0 var(--space-2); border-radius: var(--radius-sm); background: var(--bg-200); border: 1px solid var(--line); font: 400 11px/18px var(--font-mono); color: var(--ink); }
+.sp-swatch-drop:disabled { color: var(--ink-faint); cursor: not-allowed; background: transparent; }
 .sp-chip { display: block; flex: none; width: 20px; height: 20px; border-radius: var(--radius-sm); box-shadow: inset 0 0 0 1px var(--line-strong); }
 .sp-hex { font: 400 11px/14px var(--font-mono); color: var(--ink); text-transform: uppercase; }
 .sp-bar { height: 4px; border-radius: 2px; background: var(--bg-300); overflow: hidden; }
@@ -103,13 +117,44 @@ body { margin: 0; padding: 16px; background: var(--bg-100); color: var(--ink); f
 
 /* Viewport: shape edge and the placement gizmo */
 .sp-shape-edge { position: absolute; pointer-events: none; image-rendering: pixelated; }
-.sp-gizmo { position: absolute; inset: 0; pointer-events: none; overflow: visible; }
+.sp-gizmo { position: absolute; inset: 0; pointer-events: none; overflow: visible; z-index: 2; }
 .sp-gizmo-box { fill: none; stroke: var(--side-b); stroke-width: 1; vector-effect: non-scaling-stroke; pointer-events: fill; cursor: move; }
 .sp-gizmo-stem { stroke: var(--side-b); stroke-width: 1; vector-effect: non-scaling-stroke; }
 .sp-gizmo-handle, .sp-gizmo-rot { fill: var(--bg-100); stroke: var(--side-b); stroke-width: 1.5; vector-effect: non-scaling-stroke; pointer-events: fill; }
 .sp-gizmo-handle { cursor: nwse-resize; }
 .sp-gizmo-rot { cursor: grab; }
 .sp-gizmo:focus-within .sp-gizmo-box { stroke-width: 2; }
+.sp-gizmo-box:focus, .sp-gizmo-handle:focus, .sp-gizmo-rot:focus { outline: none; }
+.sp-gizmo--passive * { pointer-events: none; }
+.sp-gizmo--a .sp-gizmo-box, .sp-gizmo--a .sp-gizmo-stem, .sp-gizmo--a .sp-gizmo-handle, .sp-gizmo--a .sp-gizmo-rot { stroke: var(--side-a); }
+.sp-gizmo-guide { stroke: var(--focus); stroke-width: 1; stroke-dasharray: 4 3; vector-effect: non-scaling-stroke; }
+.sp-gizmo-label { fill: var(--ink); font: 12px var(--font-mono); text-anchor: middle; paint-order: stroke; stroke: var(--bg-100); stroke-width: 3px; }
+
+/* Size (#72): the link between Width and Height, lit while linked */
+.sp-size-link { align-self: flex-end; }
+.sp-size-link[aria-pressed=true] { color: var(--focus); }
+
+/* Viewport: mm rulers and their guides (#65), fixed on the pane's top and left edges under its label (#81) */
+.sp-rulers { position: absolute; inset: 0; pointer-events: none; }
+/* Under the placement box (z-index 2), so its handles win where a guide or a ruler meets them. */
+.sp-ruler, .sp-ruler-guides, .sp-ruler-corner { z-index: 1; }
+.sp-ruler { position: absolute; background: var(--bg-100); pointer-events: auto; overflow: hidden; }
+.sp-ruler-corner { position: absolute; left: 0; top: 28px; width: 16px; height: 16px; background: var(--bg-100); }
+.sp-ruler--top { left: 16px; top: 28px; cursor: col-resize; }
+.sp-ruler--left { left: 0; top: 44px; cursor: row-resize; }
+.sp-ruler line { stroke: var(--ink-muted); stroke-width: 1; shape-rendering: crispEdges; }
+.sp-ruler text { fill: var(--ink-muted); font: 9px var(--font-mono); }
+.sp-ruler .sp-ruler-ptr { stroke: var(--focus); }
+.sp-ruler .sp-ruler-mark { fill: var(--focus); }
+.sp-ruler-guides { position: absolute; left: 16px; top: 44px; overflow: hidden; pointer-events: none; }
+.sp-ruler-guide { stroke: var(--focus); stroke-width: 1; shape-rendering: crispEdges; }
+.sp-ruler-guide--off { opacity: 0; }
+.sp-ruler-hit { stroke: transparent; stroke-width: 7; pointer-events: stroke; }
+.sp-ruler-hit:focus { outline: none; }
+.sp-ruler-hit:focus-visible { stroke: var(--focus); stroke-opacity: 0.4; }
+.sp-rulers--passive * { pointer-events: none; }
+.sp-ruler-value { position: absolute; pointer-events: none; white-space: nowrap; font: 400 11px/16px var(--font-mono); color: var(--ink); background: var(--bg-100); border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 0 var(--space-1); }
+.sp-ruler-input { position: absolute; pointer-events: auto; }
 
 /* AppShell */
 .sp-shell { display: grid; grid-template-rows: var(--titlebar-h) 1fr; height: 100%; background: var(--bg-000); border: 1px solid var(--line); border-radius: var(--radius-lg); overflow: hidden; }
@@ -118,3 +163,17 @@ body { margin: 0; padding: 16px; background: var(--bg-100); color: var(--ink); f
 .sp-col { background: var(--bg-100); display: flex; flex-direction: column; min-height: 0; }
 .sp-col > header { height: 40px; display: flex; align-items: center; justify-content: space-between; padding: 0 var(--space-3); border-bottom: 1px solid var(--line); flex: none; }
 .sp-col > .sp-body { padding: var(--space-3); display: flex; flex-direction: column; gap: var(--space-4); flex: 1; min-height: 0; }
+
+/* Tour (#62): a dimmed window with a cut-out over the step's target, and a callout. Clicks pass through all but the callout. */
+.sp-tour { position: fixed; inset: 0; z-index: 1000; pointer-events: none; }
+.sp-tour-spot { position: absolute; border-radius: var(--radius-md); box-shadow: 0 0 0 2px var(--focus), 0 0 0 9999px rgba(0, 0, 0, 0.55); transition: left .15s, top .15s, width .15s, height .15s; }
+.sp-tour-card { position: absolute; width: 320px; box-sizing: border-box; display: grid; gap: var(--space-3); padding: var(--space-4); background: var(--bg-200); border: 1px solid var(--line-strong); border-radius: var(--radius-lg); box-shadow: var(--shadow-flyout); color: var(--ink); font: 400 13px/20px var(--font-sans); pointer-events: auto; }
+.sp-tour-title { font: 600 14px/20px var(--font-display); }
+.sp-tour-foot { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); }
+.sp-tour-foot .sp-value { color: var(--ink-muted); }
+
+/* Dialog (#70): a question that must be answered; the scrim takes every click. Above the tour. */
+.sp-dialog-scrim { position: fixed; inset: 0; z-index: 1100; display: grid; place-items: center; background: rgba(0, 0, 0, 0.5); }
+.sp-dialog { width: 400px; max-width: calc(100vw - 32px); box-sizing: border-box; display: grid; gap: var(--space-3); padding: var(--space-6); background: var(--bg-200); border: 1px solid var(--line-strong); border-radius: var(--radius-lg); box-shadow: var(--shadow-flyout); color: var(--ink); font: 400 13px/20px var(--font-sans); }
+.sp-dialog-title { font: 600 16px/22px var(--font-display); }
+.sp-dialog-foot { display: flex; justify-content: flex-end; gap: var(--space-2); margin-top: var(--space-2); }

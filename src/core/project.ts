@@ -82,6 +82,19 @@ function mergeSettings(saved: unknown): Settings {
   }
   // Projects from before SVG mode (#9) were made as 3D models.
   if (saved.mode !== 'svg' && saved.mode !== '3d') out.mode = '3d'
+  // A Shape is a solid base from #52 on, older shaped projects included; its color must be a hex.
+  // Guides are mm offsets; drop anything else a hand-edited file holds.
+  const g = out.guides as Settings['guides']
+  const mm = (v: unknown) => (Array.isArray(v) ? v.filter((n): n is number => Number.isFinite(n)) : [])
+  out.guides = { xs: mm(g.xs), ys: mm(g.ys) }
+  const shape = out.shape as Settings['shape'] & { heightMm?: unknown }
+  // A Shape's height lived on the shape before #72.
+  const oldH = isObject(saved.shape) ? saved.shape.heightMm : undefined
+  const size = { ...(out.size as Settings['size']) }
+  out.size = size
+  if (!(isObject(saved.size) && typeof saved.size.heightMm === 'number') && typeof oldH === 'number') size.heightMm = oldH
+  delete shape.heightMm
+  if (typeof shape.baseHex !== 'string' || !/^#[0-9a-f]{6}$/i.test(shape.baseHex)) shape.baseHex = DEFAULT_SETTINGS.shape.baseHex
   return out as unknown as Settings
 }
 

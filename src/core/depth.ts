@@ -20,8 +20,10 @@ export function defaultOrder(palette: PaletteEntry[]): number[] {
 
 export const DEFAULT_BAND_LAYERS = 2
 
-/** Keep order/bandLayers consistent with the palette after a requantize. */
-export function reconcileDepth(depth: DepthSettings, palette: PaletteEntry[]): DepthSettings {
+/** Keep order/bandLayers consistent with the palette after a requantize.
+ *  `baseId`: a Shape's base color (#52), always the bottom band, so the art
+ *  rises from a full-footprint base. */
+export function reconcileDepth(depth: DepthSettings, palette: PaletteEntry[], baseId: number | null = null): DepthSettings {
   const valid = new Set(palette.map((p) => p.index))
   const kept = depth.order.filter((i) => valid.has(i))
   const kept2 = kept.map((i) => depth.order.indexOf(i))
@@ -32,6 +34,11 @@ export function reconcileDepth(depth: DepthSettings, palette: PaletteEntry[]): D
       kept.push(p.index)
       layers.push(DEFAULT_BAND_LAYERS)
     }
+  }
+  const at = baseId === null ? 0 : kept.indexOf(baseId)
+  if (at > 0) {
+    kept.unshift(...kept.splice(at, 1))
+    layers.unshift(...layers.splice(at, 1))
   }
 
   if (kept.length !== depth.order.length || kept.some((v, i) => v !== depth.order[i])) {

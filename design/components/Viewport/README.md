@@ -7,9 +7,11 @@ Viewports show the work: the quantized images (column 3) and the 3D model (colum
   - Two `sp-vp-pane sp-vp--checker` cells side by side, each labelled top-left in `column-header` style: **Original** (the placed source) and **Result** (the image "as it will print", B already mirrored when it is on the back face). A merged B has no reduction of its own, so its right pane is labelled **As placed**; its colors are in A's result. The Result pane carries the zoom pill bottom-right.
   - There is no A | B switcher.
 - Each row is selectable (`role="option"`, `aria-selected`): click the image, or press Enter. This is where an image is selected; nothing else selects one. The selected row reads as focused: its border turns `focus` and its name pill takes `side-a-soft`; unselected rows show a pointer. The selection decides which image the model view lets you move.
-- A focused swatch fades every other color in the Result pane only.
+- A focused swatch fades every other color in the Result pane only, except while a swatch's eyedropper is armed (#56): then both panes show a crosshair and a click picks the color under it (the Result's row color exactly, the Original's pixel); see SwatchList. With Alt held, the pointer over either pane marks the row of the color under it and Alt + click arms that row's eyedropper (#56).
+- **Loupe** (`sp-loupe`, #56): while an eyedropper is armed and the pointer is over a pane's picture, a 120px circle (`sp-loupe-zoom`, a 2px `focus` ring drawn as a box-shadow so the 120px stays the picture, on `canvas`, `shadow-flyout`) magnifies the pane's own pixels round the pointer, 13 cells across with no smoothing, the cell a click picks outlined black and white in the middle; under it a pill (`sp-loupe-hex`: `bg-200`, 1px `line`, 11px `font-mono`) reads the hex the click would pick, or **Clear**. It sits 16px plus one shown cell below right of the pointer, flipped left or up where it would leave the window (`loupeAt`), so it never hides the target. One element, `pointer-events: none`, display only: hidden off the picture, when the pointer leaves, and when the eyedropper disarms.
 - `sp-shape-edge`: when a `Shape` owns the outline, its edge is drawn over side A as a 1px `side-a` line, in both panes, so the user can see what the shape crops away before exporting.
-- No placement gizmo here: images are placed on the model (below), or with the transform fields in Image settings while the model view is closed.
+- `sp-gizmo`: the **placement box** for the selected image lies over its Result pane (As placed, for a merged B): the one place images are moved, scaled and rotated. See the Placement box section in `design/README.md`; the parts are `sp-gizmo-box`, `sp-gizmo-handle` (four corners, 8px squares), `sp-gizmo-rot` (a round handle on a stem beyond the top edge), and while a drag is snapped `sp-gizmo-guide` (a dashed `focus` line across the picture; a move has no label) and, for a scale snap, `sp-gizmo-label` (mono, centred under the box). `sp-gizmo--passive` lets clicks through while an eyedropper is armed or Alt is held.
+- `sp-ruler` (#65, #81): with Rulers on, a 16px `bg-100` strip fixed along the top (`sp-ruler--top`, under the pane's label) and the left (`sp-ruler--left`) edge of each row's Result pane (not the Original), the whole pane long and meeting in a 16px `sp-ruler-corner`, inside an `sp-rulers` layer over the pane; they do not move with the picture, and their ticks run past the model into the pane's margin. `ink-muted` ticks and 9px mono labels in mm from the face's centre, a `focus` pointer mark (`sp-ruler-ptr`) and a `focus` triangle per guide (`sp-ruler-mark`; pressing it grabs the guide). The cursor says which way the guide moves: the top ruler and its vertical guides `col-resize`, the left ruler and its horizontal guides `row-resize`. `sp-vp-stage--rulers` makes room for them. Guides (`sp-ruler-guides`, the pane below and right of the rulers; `sp-ruler-guide`: a solid 1px `focus` line across it; `sp-ruler-hit`, a 7px transparent grab line) and, while one is dragged, `sp-ruler-value` (mono, "X 20.0 mm"); double-click opens `sp-ruler-input`, an `sp-field` in mm. Rulers and guides are `z-index: 1`, under `sp-gizmo` at 2. See Rulers and guides in `design/README.md`.
 
 ## SVG mode (column 4, #9)
 - Header: **SVG preview**, the color count, close (×).
@@ -24,20 +26,19 @@ Viewports show the work: the quantized images (column 3) and the 3D model (colum
 - Footer pills: bounding size in mm and body count.
 - **On demand (#26).** The model is built when asked for, not on every change, so image clean-up stays fast:
   - Header, right: the body count, then an **Auto-render** checkbox (off by default). On, every change rebuilds the model as it used to.
-  - No model yet: the empty state says "No model yet." with a primary **Render model** `Button`.
-  - Out of date (a change since the last render): the last model stays on screen and can still be orbited, dimmed to 45% opacity, with an `InlineNotice` in `warning` centred under the top bar: "Out of date." and a **Render model** `Button` beside it. The footer pills keep describing the model shown.
+  - **Render model** is not in this viewport: while the model is open in 3D mode, the image preview's **Generate 3D model** button reads **Render model** (disabled, "The model is up to date", while it is), so there is one button for it.
+  - No model yet: the empty state says "No model yet." alone.
+  - Out of date (a change since the last render): the last model stays on screen and can still be orbited, dimmed to 45% opacity, with an `InlineNotice` in `warning` centred under the top bar: "Out of date." alone. The footer pills keep describing the model shown.
   - Export always writes an up-to-date model: when it is out of date, Export renders it first.
-  - Dragging the placement gizmo renders live (draft quality) and leaves the model up to date on release, since the user is looking at the model.
-- `sp-gizmo`: the placement gizmo for the **selected** image, lying on the face it lands on and shown while that face points at the camera. Side A is the base and holds the shape, so with A selected there is no gizmo; a pill in the top bar says "A holds the shape. Select B to move it." See the Placement rule and the Transform gizmo section in `design/README.md` for what it does; the parts are `sp-gizmo-box` (a perspective quad), `sp-gizmo-handle` (four corners, 8px squares in screen space), and `sp-gizmo-rot` (a round handle on a stem beyond the top edge).
+- The model is view only: images are placed on the image preview's Result pane, and a placement drag runs nothing until it ends (one run on release, and the model then only with Auto-render).
 
 ## Rules
 - Viewports are the only `canvas` surfaces and the only `radius-lg` boxes inside columns.
 - Overlay controls sit on `bg-100` so they read over any artwork.
 - Fit to view on double-click and with the fit button.
 
-- The gizmo and the numeric placement fields are one value seen two ways; neither leads. A drag updates the fields live, not on release.
-- A drag is cast onto the face's plane, so it is exact in millimetres at any zoom or orbit.
-- The gizmo follows its face's mirror, so a drag right moves the artwork right on screen even when the stored X runs the other way.
+- The placement box and the numeric placement fields are one value seen two ways; neither leads. A drag updates the fields live, not on release.
+- The box follows its face's mirror, so a drag right moves the artwork right on screen even when the stored X runs the other way.
 
 ## Consumer provides
 the image(s) or mesh, side, mirror axis, zoom, view preset, the shape edge mask, and the added image's placed box.
