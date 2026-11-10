@@ -1,6 +1,7 @@
 import { labToRgb, rgbToLab } from './color'
 import { cv, rgbMat } from './cv'
 import type { RawImage } from './types'
+import { recent } from './cache'
 
 /**
  * Edge-aware flattening, before the palette is chosen (#11).
@@ -99,13 +100,9 @@ export interface Flattened {
 
 const cache = new WeakMap<RawImage, Map<number, Flattened>>()
 
-/** flattenRegions, once per image and threshold: a drag or another slider never redoes it. */
+/** flattenRegions, remembered for the image's last thresholds: another slider never redoes it. */
 export function flattenRegionsCached(src: RawImage, de: number): Flattened {
-  let byDe = cache.get(src)
-  if (!byDe) cache.set(src, (byDe = new Map()))
-  let out = byDe.get(de)
-  if (!out) byDe.set(de, (out = flattenRegions(src, de)))
-  return out
+  return recent(cache, src, de, () => flattenRegions(src, de))
 }
 
 export function flattenRegions(src: RawImage, de: number): Flattened {

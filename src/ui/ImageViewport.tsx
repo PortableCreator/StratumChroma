@@ -1,8 +1,9 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { Grid } from '../core/compose'
-import { IconFit, IconImage, IconImport, IconLayers } from './Icons'
+import { IconFit, IconGrip, IconImage, IconImport, IconLayers } from './Icons'
 import { Button, SegmentedControl, SideBadge } from './primitives'
-import { useApp } from '../state/store'
+import { MAX_ADDED, layerSlot, useApp } from '../state/store'
+import { dropIndex, letterOfId } from '../core/types'
 import { ImageSettingsPanel } from './ImageSettingsPanel'
 import { cellAt, edgeCells, loupeAt, pickOriginal, pickResult, rowOf } from '../core/pick'
 import { placementOf, type Placement } from './placement'
@@ -221,6 +222,10 @@ function Pane(props: {
   rulers?: { W: number; H: number } | null
 }) {
   const [box, setBox] = useState<Box | null>(null)
+  // The view is drawn as fine as it shows here (#118): tell the store this pane's size in device px.
+  useEffect(() => {
+    if (box) useApp.getState().showViewAt(Math.max(box.width, box.height) * (window.devicePixelRatio || 1))
+  }, [box?.width, box?.height])
   // A placement drag draws the image itself; the stale result hides meanwhile.
   const [live, setLive] = useState(false)
   // The rulers sit on the pane's edges (#81): the picture's box in the pane, and the pane's size.
@@ -270,9 +275,25 @@ function Pane(props: {
 
 const ignoreScale = (): void => {}
 
+/** A row's part in reordering the layers (#79). */
+interface Reorder {
+  /** a layer's id; undefined on A's row, which only takes drops */
+  id?: string
+  /** a layer, with another layer to move past */
+  canMove: boolean
+  dragging: boolean
+  dropHere: boolean
+  onStart(e: React.DragEvent): void
+  onEnd(): void
+  onOver(e: React.DragEvent): void
+  onDrop(e: React.DragEvent): void
+  onMove(dir: 1 | -1): void
+}
+
 /** One image's row: original | result, with badge, file name, placement and zoom. */
 function FaceRow(props: {
-  side: 'a' | 'b'
+  /** its letter badge: A, B, C, … (#74) */
+  letter: string
   name: string
   grid: Grid
   preview: Uint8ClampedArray<ArrayBuffer>
@@ -291,7 +312,10 @@ function FaceRow(props: {
   place: { p: Placement; url: string } | null
   /** on the right pane only, where images are placed (#65) */
   rulers: { W: number; H: number } | null
+  /** moving it in the layer list (#79): the grip (layers only, with two or more), and dropping a row above it */
+  layer?: Reorder
 }) {
+  const { layer } = props
   const [zoom, setZoom] = useState(100)
   // Not while the eyedropper is armed: it would sample a faded image.
   const focusColor = useApp((s) => (s.picking ? null : s.focusColor))
@@ -316,22 +340,44 @@ function FaceRow(props: {
 
   return (
     <div
-      className="sp-vp sp-vp--grid"
       style={{ flex: 1 }}
       role="option"
       tabIndex={0}
       aria-selected={props.selected}
-      aria-label={`Image ${props.side.toUpperCase()}, ${props.name}`}
-      data-tour={props.side === 'a' ? 'image-row' : undefined}
+      aria-label={`Image ${props.letter}, ${props.name}`}
+      data-tour={props.letter === 'A' ? 'image-row' : undefined}
+      data-layer={layer?.id}
+      className={`sp-vp sp-vp--grid${layer?.dragging ? ' sp-vp--dragging' : ''}${layer?.dropHere ? ' sp-vp--drop' : ''}`}
       onClick={props.onSelect}
       onKeyDown={(e) => {
         if (e.key === 'Enter') props.onSelect()
+        // Alt+Up / Alt+Down move a layer one step toward the front or the back (#79).
+        if (layer?.canMove && e.altKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown') && e.target === e.currentTarget) {
+          e.preventDefault()
+          layer.onMove(e.key === 'ArrowUp' ? 1 : -1)
+        }
       }}
+      onDragOver={layer?.onOver}
+      onDrop={layer?.onDrop}
     >
       <div className="sp-vp-head">
         <span className="sp-row" style={{ minWidth: 0, flexWrap: 'nowrap' }}>
+          {layer?.canMove && (
+            <button
+              type="button"
+              className="sp-vp-grip"
+              draggable
+              aria-label={`Move image ${props.letter}: drag, or Alt+Up / Alt+Down on its row`}
+              title="Drag to move this layer; Alt+Up / Alt+Down on the row move it a step"
+              onClick={(e) => e.stopPropagation()}
+              onDragStart={layer.onStart}
+              onDragEnd={layer.onEnd}
+            >
+              <IconGrip />
+            </button>
+          )}
           <span className="sp-pill sp-vp-name" title={props.name}>
-            <SideBadge side={props.side} /> {props.name}
+            <SideBadge letter={props.letter} /> {props.name}
           </span>
           <span className="sp-value">{props.where}</span>
         </span>
@@ -358,7 +404,7 @@ export function ImageViewport() {
   const images = useApp((s) => s.images)
   const settings = useApp((s) => s.settings)
   const importImage = useApp((s) => s.importImage)
-  const full = images.a !== null && images.b !== null
+  const full = images.a !== null && images.added.length >= MAX_ADDED
   const selectedSide = useApp((s) => s.selectedSide)
   const selectSide = useApp((s) => s.selectSide)
   const editing = useApp((s) => s.editing)
@@ -366,28 +412,75 @@ export function ImageViewport() {
   const stopEditing = useApp((s) => s.stopEditing)
   const generate = useApp((s) => s.generate)
   const patchSettings = useApp((s) => s.patchSettings)
-  const running = useApp((s) => s.running)
   const outputOpen = useApp((s) => s.outputOpen)
   const upToDate = useApp((s) => s.model !== null && !s.modelStale)
   // With the model already open, Generate is Render model: one button, not a
   // second one in the model column.
   const rerender = outputOpen && settings.mode === '3d'
-  const toggleEdit = (side: 'a' | 'b') => (editing === side ? stopEditing() : editImage(side))
+  const toggleEdit = (key: string) => (editing === key ? stopEditing() : editImage(key))
   // The selected image moves on its Result pane (#59): the one place images
   // are placed; the model and SVG previews only show the result.
-  const place = placementOf(selectedSide, result, settings, !!images.b, patchSettings)
+  const place = placementOf(selectedSide, result, settings, patchSettings)
   const showRulers = useApp((s) => s.rulers)
   const setRulers = useApp((s) => s.setRulers)
   const setGuides = useApp((s) => s.setGuides)
   const rulers = showRulers && result ? { W: result.bounds.x, H: result.bounds.y } : null
   const hasGuides = settings.guides.xs.length + settings.guides.ys.length > 0
 
-  // A detected reverse overrides the settings, so show what was applied.
-  const placement = result?.placement ?? settings.secondary.placement
-  const onBack = placement === 'back'
-  const merged = placement === 'merge'
-  const unplaced = placement === 'none'
-  const mirror = result?.mirror ?? settings.secondary.mirror
+  // Every added image is a layer with a row (#74), lettered B, C, … in layer
+  // order; a detected reverse overrides its settings, so rows show what was applied.
+  const layers = settings.added.flatMap((e) => {
+    const slot = layerSlot(images, e.id)
+    const placed = result?.view.layers[e.id]
+    if (!slot || !placed) return []
+    const info = result?.layers[e.id]
+    // As placed with its own transparent colors cleared; the Original pane shows it as loaded.
+    const keyed = result?.view.keyed[e.id] ?? placed
+    return [{ e, slot, placed, keyed, letter: letterOfId(e.id), placement: info?.placement ?? e.placement, mirror: info?.mirror ?? e.mirror }]
+  })
+  const merged = layers.filter((l) => l.placement === 'merge')
+  const moveLayer = useApp((s) => s.moveLayer)
+  // A row drag (#79): the layer moving and the row it would land above.
+  const [drag, setDrag] = useState<{ id: string; over: string | null } | null>(null)
+  const order = settings.added.map((e) => e.id)
+  const movable = layers.length >= 2
+  const reorder = (key: string): Reorder => ({
+    id: key === 'a' ? undefined : key,
+    canMove: movable && key !== 'a',
+    dragging: drag?.id === key,
+    dropHere: !!drag && drag.over === key,
+    onStart: (e) => {
+      e.dataTransfer.setData('text/x-sc-layer', key)
+      e.dataTransfer.effectAllowed = 'move'
+      setDrag({ id: key, over: null })
+    },
+    onEnd: () => setDrag(null),
+    onOver: (e) => {
+      if (!drag) return
+      const ok = dropIndex(order, drag.id, key) !== null
+      if (ok) {
+        e.preventDefault()
+        e.dataTransfer.dropEffect = 'move'
+      }
+      const over = ok ? key : null
+      if (drag.over !== over) setDrag({ ...drag, over })
+    },
+    onDrop: (e) => {
+      if (!drag) return
+      e.preventDefault()
+      const to = dropIndex(order, drag.id, key)
+      if (to !== null) moveLayer(drag.id, to)
+      setDrag(null)
+    },
+    onMove: (dir) => {
+      const to = order.indexOf(key) + dir
+      if (to < 0 || to >= order.length) return
+      moveLayer(key, to)
+      // React moves the row's element, which drops its focus: give it back.
+      requestAnimationFrame(() => document.querySelector<HTMLElement>(`[role="option"][data-layer="${key}"]`)?.focus())
+    },
+  })
+  const show = (key: string) => editing === null || editing === key
 
   return (
     <section className="sp-col sp-col--preview">
@@ -411,7 +504,7 @@ export function ImageViewport() {
             variant="ghost"
             icon={<IconImport />}
             disabled={full}
-            title={full ? 'A project holds two images. Remove one to add another.' : 'Add an image (PNG preferred)'}
+            title={full ? `A project holds ${MAX_ADDED + 1} images. Remove one to add another.` : 'Add an image (PNG preferred)'}
             onClick={() => void importImage()}
           >
             Add image
@@ -434,9 +527,43 @@ export function ImageViewport() {
           </div>
         ) : (
           <>
-            {editing !== 'b' && (
+            {/* The rows scroll once there are too many to show at a useful size (#74). */}
+            <div className="sp-vp-rows">
+            {/* Layers, front first (#79); A, the base, is always the last row. */}
+            {/* A merged layer has no face of its own, so its row shows it as
+                placed, before reduction; its colors are in A's row. */}
+            {[...layers].reverse().map(
+              (l) =>
+                show(l.e.id) && (
+                  <FaceRow
+                    key={l.e.id}
+                    letter={l.letter}
+                    name={l.slot.name}
+                    grid={result.view}
+                    preview={l.placement === 'back' && result.view.b ? result.view.b : l.keyed}
+                    source={l.placed}
+                    previewCaption={l.placement === 'back' && result.view.b ? 'Result' : l.placement === 'none' ? 'Not placed' : 'As placed'}
+                    outline={null}
+                    selected={selectedSide === l.e.id}
+                    onSelect={() => selectSide(l.e.id)}
+                    editing={editing === l.e.id}
+                    onEdit={() => toggleEdit(l.e.id)}
+                    rulers={rulers}
+                    layer={reorder(l.e.id)}
+                    place={selectedSide === l.e.id && place ? { p: place, url: l.slot.url } : null}
+                    where={
+                      l.placement === 'none'
+                        ? 'Preview only · Edit to place it'
+                        : l.placement === 'back'
+                          ? `Back face · mirror ${l.mirror}`
+                          : 'Merged onto front · as placed'
+                    }
+                  />
+                ),
+            )}
+            {show('a') && (
             <FaceRow
-              side="a"
+              letter="A"
               name={images.a?.name ?? ''}
               grid={result.view}
               preview={result.view.a}
@@ -448,30 +575,18 @@ export function ImageViewport() {
               editing={editing === 'a'}
               onEdit={() => toggleEdit('a')}
               rulers={rulers}
+              layer={reorder('a')}
               place={selectedSide === 'a' && place && images.a ? { p: place, url: images.a.url } : null}
-              where={images.b && merged ? `Front face · B merged ${settings.secondary.mergeOpacity}%` : 'Front face'}
+              where={
+                merged.length === 1
+                  ? `Front face · ${merged[0].letter} merged ${merged[0].e.mergeOpacity}%`
+                  : merged.length > 1
+                    ? `Front face · ${merged.map((l) => l.letter).join(', ')} merged`
+                    : 'Front face'
+              }
             />
             )}
-            {/* A merged B has no face of its own, so its row shows it as
-                placed, before reduction; its colors are in A's row. */}
-            {images.b && result.view.sourceB && editing !== 'a' && (
-              <FaceRow
-                side="b"
-                name={images.b.name}
-                grid={result.view}
-                preview={result.view.b ?? result.view.sourceB}
-                source={result.view.sourceB}
-                previewCaption={result.view.b ? 'Result' : unplaced ? 'Not placed' : 'As placed'}
-                outline={null}
-                selected={selectedSide === 'b'}
-                onSelect={() => selectSide('b')}
-                editing={editing === 'b'}
-                onEdit={() => toggleEdit('b')}
-                rulers={rulers}
-              place={selectedSide === 'b' && place ? { p: place, url: images.b.url } : null}
-                where={unplaced ? 'Preview only · Edit to place it' : onBack ? `Back face · mirror ${mirror}` : 'Merged onto front · as placed'}
-                />
-            )}
+            </div>
             {/* Edit mode: the edited image on top, its settings under it (#25). */}
             {editing && <ImageSettingsPanel side={editing} />}
             {/* Export bar: what to make (#9), and Generate, which opens column 4
@@ -490,7 +605,8 @@ export function ImageViewport() {
               <Button
                 variant="primary"
                 icon={<IconLayers />}
-                disabled={running || (rerender && upToDate)}
+                // Clickable while the image regenerates: it waits for that run's result (#119).
+                disabled={rerender && upToDate}
                 title={rerender && upToDate ? 'The model is up to date' : undefined}
                 onClick={() => void generate()}
               >

@@ -22,6 +22,9 @@ body { margin: 0; padding: 16px; background: var(--bg-100); color: var(--ink); f
 .sp-slider input[type=range] { grid-column: 1; width: 100%; accent-color: var(--side-a); height: 20px; margin: 0; }
 .sp-slider .sp-label { grid-column: 1 / -1; display: flex; justify-content: space-between; }
 .sp-ticks { grid-column: 1; display: flex; justify-content: space-between; font: 400 11px/14px var(--font-sans); color: var(--ink-faint); margin-top: calc(var(--space-1) * -1); }
+/* A slider with a choice before its track (Noise reduction's method): one row, the ends under the track. */
+.sp-slider--lead { grid-template-columns: auto 1fr auto; }
+.sp-slider--lead input[type=range], .sp-slider--lead .sp-ticks { grid-column: 2; }
 
 /* NumberField */
 .sp-field { display: inline-flex; align-items: center; height: var(--control-h); border: 1px solid var(--line-strong); border-radius: var(--radius-md); background: var(--bg-200); padding: 0 var(--space-2); gap: var(--space-1); }
@@ -43,6 +46,8 @@ body { margin: 0; padding: 16px; background: var(--bg-100); color: var(--ink); f
 .sp-badge { display: inline-grid; place-items: center; min-width: 18px; height: 18px; padding: 0 4px; border-radius: var(--radius-sm); font: 700 11px/1 var(--font-sans); }
 .sp-badge--a { background: var(--side-a-soft); color: var(--ink); box-shadow: inset 0 0 0 1px var(--side-a); }
 .sp-badge--b { background: var(--side-b-soft); color: var(--ink); box-shadow: inset 0 0 0 1px var(--side-b); }
+/* Layers after B (#74): C, D, … on a neutral ground; the letter carries it. */
+.sp-badge--n { background: var(--bg-300); color: var(--ink); box-shadow: inset 0 0 0 1px var(--line-strong); }
 
 /* ProjectList */
 .sp-list { display: flex; flex-direction: column; gap: 2px; }
@@ -106,6 +111,13 @@ body.sp-picking .sp-vp-face canvas, body.sp-picking .sp-swatch, body.sp-picking 
 .sp-vp[aria-selected=true] { border-color: var(--focus); cursor: default; }
 .sp-vp[aria-selected=false] { cursor: pointer; }
 .sp-vp[aria-selected=true] .sp-vp-name { background: var(--side-a-soft); }
+/* Layer rows (#79): a grip in the header drags a row; the row it lands above shows a focus line */
+.sp-vp-grip { display: inline-grid; place-items: center; flex: none; width: 16px; height: 24px; padding: 0; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--ink-faint); cursor: grab; }
+.sp-vp-grip:hover { color: var(--ink); background: var(--bg-300); }
+.sp-vp-grip:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.sp-vp-grip svg { width: 10px; height: 16px; fill: currentColor; }
+.sp-vp--dragging { opacity: .5; }
+.sp-vp--drop { box-shadow: 0 -4px 0 0 var(--focus); }
 /* Grid viewport: a row header over panes, split by 1px line gutters like the app's columns. */
 .sp-vp.sp-vp--grid { display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: 40px minmax(0, 1fr); gap: 1px; background: var(--line); }
 .sp-vp-head { grid-column: 1 / -1; display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); min-width: 0; padding: 0 var(--space-2); background: var(--bg-100); }
@@ -177,3 +189,13 @@ body.sp-picking .sp-vp-face canvas, body.sp-picking .sp-swatch, body.sp-picking 
 .sp-dialog { width: 400px; max-width: calc(100vw - 32px); box-sizing: border-box; display: grid; gap: var(--space-3); padding: var(--space-6); background: var(--bg-200); border: 1px solid var(--line-strong); border-radius: var(--radius-lg); box-shadow: var(--shadow-flyout); color: var(--ink); font: 400 13px/20px var(--font-sans); }
 .sp-dialog-title { font: 600 16px/22px var(--font-display); }
 .sp-dialog-foot { display: flex; justify-content: flex-end; gap: var(--space-2); margin-top: var(--space-2); }
+
+/* Settings (#123): the title bar's flyout of app settings and help. */
+.sp-flyout { position: fixed; z-index: 40; width: 320px; box-sizing: border-box; display: grid; gap: var(--space-4); padding: var(--space-4); background: var(--bg-200); border: 1px solid var(--line-strong); border-radius: var(--radius-lg); box-shadow: var(--shadow-flyout); color: var(--ink); font: 400 13px/20px var(--font-sans); }
+/* HelpTip (#120): a help button whose text floats over the layout, never pushing it. */
+.sp-help { position: relative; display: inline-flex; vertical-align: -3px; margin-left: var(--space-1); }
+.sp-help-btn { appearance: none; border: 0; background: none; padding: 0; width: 16px; height: 16px; display: inline-grid; place-items: center; border-radius: 50%; color: var(--ink-faint); cursor: help; }
+.sp-help-btn:hover, .sp-help-btn:focus-visible { color: var(--ink); }
+.sp-help-btn svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.4; }
+.sp-help-tip { position: absolute; z-index: 20; top: calc(100% + 6px); left: -8px; width: max-content; max-width: 240px; padding: var(--space-2) var(--space-3); background: var(--bg-300); border: 1px solid var(--line-strong); border-radius: var(--radius-md); box-shadow: var(--shadow-flyout); font: 400 12px/18px var(--font-sans); color: var(--ink); white-space: normal; visibility: hidden; opacity: 0; transition: opacity 80ms; pointer-events: none; }
+.sp-help:hover .sp-help-tip, .sp-help:focus-within .sp-help-tip { visibility: visible; opacity: 1; }

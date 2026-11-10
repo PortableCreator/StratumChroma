@@ -39,6 +39,10 @@ export function PlacementOverlay(props: { p: Placement; url: string; size: { wid
     const t = setTimeout(release, 5000)
     return () => clearTimeout(t)
   }, [held, running, result])
+  // Unmounted mid-drag or before the run lands (another row selected), the pane would stay hidden (#92).
+  const onLive = useRef(props.onLive)
+  onLive.current = props.onLive
+  useEffect(() => () => onLive.current(false), [])
   const k = props.size.width / p.gw
   const cell = p.W / p.gw
   const svg = useRef<SVGSVGElement>(null)
@@ -183,7 +187,7 @@ export function PlacementOverlay(props: { p: Placement; url: string; size: { wid
           points={corners.map((c) => `${c.x},${c.y}`).join(' ')}
           tabIndex={0}
           role="slider"
-          aria-label={`Image ${p.side.toUpperCase()} placement. Drag to move; arrow keys move it 0.5 mm, Shift for 5 mm steps; Alt while dragging turns snapping off`}
+          aria-label={`Image ${p.letter} placement. Drag to move; arrow keys move it 0.5 mm, Shift for 5 mm steps; Alt while dragging turns snapping off`}
           aria-valuetext={`${p.transform.xMm} mm, ${p.transform.yMm} mm`}
           onPointerDown={start('move')}
           onKeyDown={onKey}

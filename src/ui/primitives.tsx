@@ -1,5 +1,20 @@
-import { useEffect, useState, type ReactNode } from 'react'
-import { IconCheck, IconDanger, IconWarning } from './Icons'
+import { useEffect, useId, useState, type ReactNode } from 'react'
+import { IconCheck, IconDanger, IconHelp, IconWarning } from './Icons'
+
+/** design/components/HelpTip (#120): a help button whose text floats over the layout. */
+export function HelpTip(props: { label: string; text: ReactNode }) {
+  const id = useId()
+  return (
+    <span className="sp-help">
+      <button type="button" className="sp-help-btn" aria-label={`About ${props.label}`} aria-describedby={id}>
+        <IconHelp />
+      </button>
+      <span className="sp-help-tip" role="tooltip" id={id}>
+        {props.text}
+      </span>
+    </span>
+  )
+}
 
 /** The small, stateless pieces of the design system: Button, Slider,
  *  NumberField, SegmentedControl, InlineNotice and the A/B badge. */
@@ -54,14 +69,22 @@ export function Slider(props: {
   ends?: [string, string]
   ticks?: number[]
   disabled?: boolean
+  /** behind a help button by the label, so it never moves the layout (#120) */
+  help?: ReactNode
+  /** a control before the track, on its row (`sp-slider--lead`), e.g. Noise reduction's method */
+  lead?: ReactNode
   onChange(value: number): void
 }) {
   return (
-    <div className="sp-slider">
+    <div className={`sp-slider${props.lead ? ' sp-slider--lead' : ''}`}>
       <div className="sp-label">
-        <span>{props.label}</span>
+        <span>
+          {props.label}
+          {props.help && <HelpTip label={props.label} text={props.help} />}
+        </span>
         <span className="sp-value">{props.readout}</span>
       </div>
+      {props.lead}
       <input
         type="range"
         min={props.min}
@@ -223,8 +246,8 @@ export function InlineNotice(props: { kind: NoticeKind; lead: string; children?:
 }
 
 /** Never identify a side by color alone — the letter always travels with it. */
-export function SideBadge(props: { side: 'a' | 'b' }) {
-  return (
-    <span className={`sp-badge sp-badge--${props.side}`}>{props.side.toUpperCase()}</span>
-  )
+/** An image's letter (#74): A and B in their side colors, C onward neutral. */
+export function SideBadge(props: { letter: string }) {
+  const tone = props.letter === 'A' ? 'a' : props.letter === 'B' ? 'b' : 'n'
+  return <span className={`sp-badge sp-badge--${tone}`}>{props.letter}</span>
 }

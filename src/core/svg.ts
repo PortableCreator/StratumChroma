@@ -50,7 +50,7 @@ export function svgDocument(art: SvgArt, groups: SvgGroup[] = art.groups): strin
   const mm = (v: number) => +v.toFixed(3)
   return (
     `<?xml version="1.0" encoding="UTF-8"?>\n` +
-    `<svg xmlns="http://www.w3.org/2000/svg" width="${mm(art.widthMm)}mm" height="${mm(art.heightMm)}mm" viewBox="0 0 ${art.width} ${art.height}">\n` +
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${mm(art.widthMm)}mm" height="${mm(art.heightMm)}mm" viewBox="0 0 ${art.width} ${art.height}" preserveAspectRatio="none">\n` + // the grid's aspect is rounded; each axis maps on its own (#94)
     groups.map((g) => `<g id="${g.id}" fill="${g.fill}" fill-rule="evenodd"><path d="${g.d}"/></g>\n`).join('') +
     `</svg>\n`
   )

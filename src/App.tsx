@@ -1,14 +1,15 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { LibraryColumn } from './ui/LibraryColumn'
 import { ModelSettingsColumn } from './ui/ModelSettingsColumn'
 import { ImageViewport } from './ui/ImageViewport'
 import { ModelViewport } from './ui/ModelViewport'
 import { SvgViewport } from './ui/SvgViewport'
 import { Button } from './ui/primitives'
-import { IconHelp, IconRedo, IconUndo } from './ui/Icons'
+import { IconRedo, IconSettings, IconUndo } from './ui/Icons'
+import { SettingsFlyout } from './ui/SettingsFlyout'
 import { Tour, TOUR_SEEN } from './ui/Tour'
 import { Dialog } from './ui/Dialog'
-import { isDirty, useApp } from './state/store'
+import { MAX_ADDED, isDirty, useApp } from './state/store'
 
 /** The window: a title bar over four fixed-order columns. */
 
@@ -29,6 +30,9 @@ export default function App() {
   const [touring, setTouring] = useState(() => !localStorage.getItem(TOUR_SEEN))
   // Take the tour while it is open starts it again, from step 1.
   const [tourRun, setTourRun] = useState(0)
+  // Settings (#123): app settings and help, under the title bar's gear.
+  const settingsAt = useRef<HTMLSpanElement>(null)
+  const [settingsOpen, setSettingsOpen] = useState(false)
   const canUndo = useApp((s) => s.past.length > 0)
   const canRedo = useApp((s) => s.future.length > 0)
   const undo = useApp((s) => s.undo)
@@ -72,18 +76,23 @@ export default function App() {
       depth = 0
       setDropping(false)
 
-      const file = e.dataTransfer?.files?.[0]
-      if (!file) return
-      if (!IMAGE_EXT.test(file.name)) {
-        setStatus({
-          kind: 'danger',
-          text: `Couldn't read ${file.name}. Export it as PNG and try again.`,
-        })
-        return
-      }
-      void file.arrayBuffer().then((buffer) => {
-        void importFromBytes(new Uint8Array(buffer), file.name, null)
-      })
+      // Every dropped file, in order, until the project is full; none is dropped silently (#74).
+      const files = [...(e.dataTransfer?.files ?? [])]
+      if (files.length === 0) return
+      void (async () => {
+        const unreadable = files.filter((f) => !IMAGE_EXT.test(f.name)).map((f) => f.name)
+        const left: string[] = []
+        for (const file of files.filter((f) => IMAGE_EXT.test(f.name))) {
+          const { images } = useApp.getState()
+          if (images.a && images.added.length >= MAX_ADDED) {
+            left.push(file.name)
+            continue
+          }
+          await importFromBytes(new Uint8Array(await file.arrayBuffer()), file.name, null)
+        }
+        if (unreadable.length) setStatus({ kind: 'danger', text: `Couldn't read ${unreadable.join(', ')}. Export ${unreadable.length > 1 ? 'them' : 'it'} as PNG and try again.` })
+        else if (left.length) setStatus({ kind: 'warning', text: `${left.join(', ')} ${left.length > 1 ? "weren't" : "wasn't"} added. A project holds ${MAX_ADDED + 1} images. Remove one to add another.` })
+      })()
     }
 
     window.addEventListener('dragenter', onEnter)
@@ -112,10 +121,9 @@ export default function App() {
           )}
         </span>
         <span className="sp-row" style={{ gap: 2, flexWrap: 'nowrap' }}>
-          <Button variant="ghost" icon={<IconHelp />} ariaLabel="Take the tour" title="Take the tour" onClick={() => {
-            setTouring(true)
-            setTourRun((n) => n + 1)
-          }} />
+          <span ref={settingsAt} style={{ display: 'inline-flex' }}>
+            <Button variant="ghost" icon={<IconSettings />} ariaLabel="Settings" title="Settings and help" onClick={() => setSettingsOpen((o) => !o)} />
+          </span>
           <span data-tour="history" className="sp-row" style={{ gap: 2, flexWrap: 'nowrap' }}>
           <Button variant="ghost" icon={<IconUndo />} ariaLabel="Undo" title="Undo (Ctrl+Z)" disabled={!canUndo} onClick={undo} />
           <Button variant="ghost" icon={<IconRedo />} ariaLabel="Redo" title="Redo (Ctrl+Y)" disabled={!canRedo} onClick={redo} />
@@ -129,6 +137,17 @@ export default function App() {
         <ImageViewport />
         {outputOpen && (svgMode ? <SvgViewport /> : <ModelViewport />)}
       </div>
+      {settingsOpen && settingsAt.current && (
+        <SettingsFlyout
+          anchor={settingsAt.current}
+          onClose={() => setSettingsOpen(false)}
+          onTour={() => {
+            setSettingsOpen(false)
+            setTouring(true)
+            setTourRun((n) => n + 1)
+          }}
+        />
+      )}
       {touring && <Tour key={tourRun} onClose={() => setTouring(false)} />}
       <Dialog />
     </div>

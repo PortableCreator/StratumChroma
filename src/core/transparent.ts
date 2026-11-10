@@ -1,6 +1,7 @@
 import { parseHex, rgbToLab, toHex } from './color'
 import { assignToPalette } from './quantize'
 import type { RawImage, RGB } from './types'
+import { recent } from './cache'
 
 /**
  * Transparent colors (#38). The palette is chosen from the images as they are;
@@ -135,14 +136,10 @@ export const BORDER_SHARE = 0.1
 
 const cache = new WeakMap<RawImage, Map<string, RawImage>>()
 
-/** clearClusters, once per image, palette, key set and backgroundOnly; no keys is the image itself. */
+/** clearClusters, remembered for the image's last palettes and key sets; no keys is the image itself. */
 export function clearKeysCached(src: RawImage, colors: RGB[], keys: string[], backgroundOnly = false, through: number[] = []): RawImage {
   const cleared = keyedClusters(colors, keys)
   if (cleared.size === 0) return src
   const id = colors.map((c) => `${c.r},${c.g},${c.b}`).join(';') + '|' + [...cleared].sort().join() + (backgroundOnly ? `|bg${[...through].sort()}` : '')
-  let byKey = cache.get(src)
-  if (!byKey) cache.set(src, (byKey = new Map()))
-  let out = byKey.get(id)
-  if (!out) byKey.set(id, (out = clearClusters(src, colors, cleared, backgroundOnly, through)))
-  return out
+  return recent(cache, src, id, () => clearClusters(src, colors, cleared, backgroundOnly, through))
 }

@@ -3,7 +3,7 @@ import { Button, InlineNotice, NumberField, SegmentedControl, Select, Slider } f
 import { EyedropperButton, SwatchList } from './SwatchList'
 import { DepthStack } from './DepthStack'
 import { useApp, useDepthBlocked } from '../state/store'
-import { IDENTITY_TRANSFORM, type Edge, type ShapeKind, type ShapeSettings } from '../core/types'
+import { IDENTITY_TRANSFORM, letterOfId, type Edge, type ShapeKind, type ShapeSettings } from '../core/types'
 import { isIdentity } from '../core/pipeline'
 import { IconLink } from './Icons'
 import { shapeHeightMm } from '../core/shapes'
@@ -38,18 +38,21 @@ export function ModelSettingsColumn() {
   const patchSettings = useApp((s) => s.patchSettings)
   const result = useApp((s) => s.result)
   const images = useApp((s) => s.images)
-  const hasB = images.b !== null
+  const hasB = images.added.length > 0
   const hasA = images.a !== null
   const running = useApp((s) => s.running)
   const status = useApp((s) => s.status)
   const saveProject = useApp((s) => s.saveProject)
   const restoreColors = useApp((s) => s.restoreColors)
   const depthBlocked = useDepthBlocked()
+  // The image on the back face (#74), by its letter.
+  const backAt = settings.added.findIndex((e) => result?.layers[e.id]?.placement === 'back')
+  const backLetter = backAt < 0 ? 'B' : letterOfId(settings.added[backAt].id)
   const svgMode = settings.mode === 'svg'
 
   const removedCount = settings.removedColors.length
   // Every image's transparent colors, once each.
-  const clearKeys = [...new Set([...settings.transparent, ...(images.b ? settings.secondary.cleanup.transparent : [])])]
+  const clearKeys = [...new Set([...settings.transparent, ...settings.added.flatMap((e) => e.cleanup.transparent)])]
   const palette = result?.palette ?? []
   // Color pickers keep a fixed order: the palette itself is sorted by
   // coverage, and picking a fill changes coverage, which would move the chip
@@ -89,9 +92,9 @@ export function ModelSettingsColumn() {
             value={settings.maxColors}
             readout={`${settings.maxColors} colors`}
             ticks={[2, 4, 8, 12, 16]}
+            help={`${autoColors !== null && settings.maxColors === autoColors ? `Set to ${autoColors} from the image. ` : ''}The most filament colors the image is reduced to; colors closer than Merge similar join, so it can use fewer.`}
             onChange={(v) => patchSettings({ maxColors: v })}
           />
-          {autoColors !== null && settings.maxColors === autoColors && <div className="sp-meta">Set to {autoColors} from the image.</div>}
           {/* Shared like Max colors: both images print from one palette. */}
           <Slider
             label="Merge similar"
@@ -125,7 +128,7 @@ export function ModelSettingsColumn() {
         <div className="sp-group">
           {depthBlocked && (
             <InlineNotice kind="warning" lead="Depth unavailable.">
-              Depth works on one face only, so no detail ends up floating. Switch side B to
+              Depth works on one face only, so no detail ends up floating. Switch image {backLetter} to
               Merge to use depth.
             </InlineNotice>
           )}

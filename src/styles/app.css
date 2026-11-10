@@ -47,6 +47,9 @@ body {
   gap: 14px;
 }
 .sp-col--preview > .sp-body { overflow: hidden; }
+/* The image rows (#74): they share the height, down to a size a picture still reads at, then scroll. */
+.sp-vp-rows { display: flex; flex-direction: column; gap: var(--space-4); flex: 1; min-height: 0; overflow-y: auto; padding-top: 4px; /* room for the top row's drop line (#79) */ scrollbar-width: thin; scrollbar-color: var(--line-strong) transparent; }
+.sp-vp-rows > .sp-vp { min-height: 220px; }
 
 .sp-col > .sp-body { scrollbar-width: thin; scrollbar-color: var(--line-strong) transparent; }
 .sp-col > .sp-body::-webkit-scrollbar { width: 10px; }

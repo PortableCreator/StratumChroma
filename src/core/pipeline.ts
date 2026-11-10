@@ -32,7 +32,10 @@ import {
 import { assignToPalette, quantize, reassignRemoved, renderIndexed, smoothLabels, survivingColors } from './quantize'
 import {
   NO_MATERIAL,
+  addedOf,
+  askedPlacements,
   cleanupOf,
+  type AddedImage,
   type Cleanup,
   type RGB,
   type BoundsMm,
@@ -84,8 +87,25 @@ export interface ViewFaces {
    *  sourceB is set for Merge too, where B has no face of its own */
   sourceA: Uint8ClampedArray<ArrayBuffer>
   sourceB: Uint8ClampedArray<ArrayBuffer> | null
+  /** every added image as placed, before reduction, by id (#74): its row's
+   *  picture (sourceB is added[0]'s); mirrored when on the back */
+  layers: Record<string, Uint8ClampedArray<ArrayBuffer>>
+  /** the same with each layer's own transparent colors cleared: its As placed pane,
+   *  so a key shows on its own row (in Edit, the only row shown) */
+  keyed: Record<string, Uint8ClampedArray<ArrayBuffer>>
   /** 1 on the Shape's edge pixels, for the outline overlay; null without a Shape */
   outline: Uint8Array | null
+}
+
+/** An added image as a run applied it (#74). */
+export interface LayerInfo {
+  placement: Placement
+  mirror: Mirror
+  reverse: boolean
+  fit: { w: number; h: number } | null
+  /** the palette ids it shows on the model, where it is opaque (its Image settings'
+   *  chips); empty while not placed, as its colors are not in the palette */
+  colors: number[]
 }
 
 /** The image stage (#26): everything up to the palette, the index maps and
@@ -124,6 +144,13 @@ export interface ImageResult {
   /** where B actually went: a detected reverse overrides the settings */
   placement: Placement
   mirror: Mirror
+  /** where each added image went, by id (#74) */
+  placements: Record<string, Placement>
+  /** the palette ids A shows on the model: where no merged layer covers it */
+  aColors: number[]
+  /** each added image as applied, by id (#74): where it went, its mirror, whether
+   *  it is the base's locked reverse, and its fitted size (scale 1), null while not placed */
+  layers: Record<string, LayerInfo>
   /** B's centred, letterboxed size in grid pixels — the transform's scale 1 */
   bFit: { w: number; h: number } | null
   /** A's fitted size under a Shape, its transform's scale 1; null without one */
@@ -148,13 +175,22 @@ export type PipelineResult = ImageResult & BuiltModel
 
 export interface PipelineInput {
   a: RawImage
-  b: RawImage | null
+  /** the added images by id (#74), each with its `settings.added` entry; one
+   *  without an image is not in the run */
+  added?: Record<string, RawImage>
+  /** shorthand, when `added` is not given: `settings.added[0]`'s image (the
+   *  defaults' while there is no entry) */
+  b?: RawImage | null
   settings: Settings
   /** palette index -> hex, from the swatch color picker */
   overrides?: Record<number, string>
   /** an interactive drag is under way: skip the full-resolution view pass;
    *  the next non-draft run restores it */
   draft?: boolean
+  /** the largest size the image view is shown at on screen, in device pixels
+   *  (#118): the view pass draws no finer; a larger pane asks again. Absent
+   *  (verify, exports) is the artwork's own resolution, up to VIEW_MAX. */
+  viewMax?: number
   /** the clusters to use instead of choosing them: the images' own palette,
    *  before any color was made transparent (#38) */
   palette?: RGB[]
@@ -165,12 +201,38 @@ export interface PipelineInput {
   paletteLive?: number[]
   /** the images as loaded, before any color was made transparent: the
    *  Original pane shows these (#44) */
-  originals?: { a: RawImage; b: RawImage | null }
+  originals?: { a: RawImage; added: Record<string, RawImage> }
 }
 
 /** Depth is front-face only, so a back-face secondary disables it. */
 export function depthIsBlocked(settings: Settings, hasSecondary: boolean): boolean {
-  return hasSecondary && settings.secondary.placement === 'back'
+  return hasSecondary && askedPlacements(settings).includes('back')
+}
+
+/** The input with `b` as `added`: one image for added[0], the defaults' entry while there is none. */
+function withLayers(raw: PipelineInput): PipelineInput & { added: Record<string, RawImage> } {
+  if (raw.added) return raw as PipelineInput & { added: Record<string, RawImage> }
+  if (!raw.b) return { ...raw, added: {} }
+  const e = addedOf(raw.settings)
+  return { ...raw, added: { [e.id]: raw.b }, settings: raw.settings.added.length ? raw.settings : { ...raw.settings, added: [e] } }
+}
+
+/** The run's added images in layer order, each with its settings entry. */
+function layersOf(input: PipelineInput): { e: AddedImage; img: RawImage }[] {
+  return input.settings.added.flatMap((e) => (input.added?.[e.id] ? [{ e, img: input.added[e.id] }] : []))
+}
+
+/** `f` on A with its clean-up and on each added image with its own (#36); the
+ *  same input when nothing changes, which the stages below compare by. */
+function eachImage(from: PipelineInput, f: (img: RawImage, c: Cleanup) => RawImage): PipelineInput {
+  const a = f(from.a, cleanupOf(from.settings, 'a'))
+  let changed = a !== from.a
+  const added: Record<string, RawImage> = {}
+  for (const { e, img } of layersOf(from)) {
+    added[e.id] = f(img, e.cleanup)
+    changed ||= added[e.id] !== img
+  }
+  return changed ? { ...from, a, added } : from
 }
 
 export function isIdentity(t: Transform): boolean {
@@ -246,39 +308,49 @@ function countCoverage(index: Uint8Array, k: number, into: number[]): number {
   return total
 }
 
-/** Where B went, decided once on the mesh grid and reused at full resolution. */
-interface BDecision {
-  bReverse: boolean
+/** One added image as laid out (#74). Where it went is decided once on the
+ *  mesh grid and reused at full resolution. */
+interface LayerOut {
+  e: AddedImage
+  /** its silhouette matches the base's, so it is locked to Auto on the back */
+  reverse: boolean
+  /** where it went: a detected reverse overrides the settings */
   placement: Placement
   mirror: Mirror
-  /** without a Shape, A cut to its printed part (#72), and a reverse B to its
-   *  own; null under a Shape (and for a B that is not a reverse) */
-  cropA: PixelBox | null
-  cropB: PixelBox | null
+  /** cut to its own printed part (a reverse) or to A's box (a layer on A's canvas), #72 */
+  crop: PixelBox | null
+  /** its source pixels as laid out (cut, when it is tied to A) */
+  src: RawImage
+  /** centred and letterboxed in grid pixels: the transform's scale 1 */
+  fit: { w: number; h: number }
+  /** fitted and centred, wherever it has been moved: what the palette sees */
+  centred: Uint8ClampedArray
+  /** as placed (and mirrored if on the back) */
+  placed: Uint8ClampedArray
 }
 
-interface Composed extends BDecision {
+interface Composed {
   grid: Grid
   /** the face's size in mm (#72): the grid spans exactly W x H */
   heightMm: number
+  /** without a Shape, A cut to its printed part (#72); null under a Shape */
+  cropA: PixelBox | null
   /** A's source pixels as laid out (cut to its printed part without a Shape) */
   aSize: { width: number; height: number }
-  /** B's source pixels as laid out (cut, when it is tied to A) */
-  bSize: { width: number; height: number } | null
-  /** A, with B merged if it is, clipped to the outline */
+  /** A, with the merged layers painted on in list order, clipped to the outline */
   faceApx: Uint8ClampedArray
   faceBpx: Uint8ClampedArray | null
   silhouette: Uint8Array
-  /** B as placed (and mirrored if on the back) */
-  bPlaced: Uint8ClampedArray | null
-  bFit: { w: number; h: number } | null
+  /** the added images in the run, in layer order; at most one on the back */
+  layers: LayerOut[]
   /** A's fitted size under a Shape, the scale 1 of its transform */
   aFit: { w: number; h: number } | null
   /**
-   * What the palette is clustered from: A on its own, and B fitted and
-   * centred. Neither depends on where B has been moved, so dragging B never
-   * changes the colors, nor the cluster ids that a picked fill, a removed
-   * color or a swatch override refer to.
+   * What the palette is clustered from: A on its own, and each added image
+   * fitted and centred, by id so reordering the layers changes nothing. None
+   * depends on where an image has been moved, so dragging one never changes
+   * the colors, nor the cluster ids that a picked fill, a removed color or a
+   * swatch override refer to.
    */
   paletteFaces: Uint8ClampedArray[]
 }
@@ -289,8 +361,8 @@ interface Composed extends BDecision {
  * image's own resolution for the preview, so the image view keeps the
  * artwork's quality while the mesh grid only decides the mesh.
  */
-function compose(input: PipelineInput, res: number, decided: BDecision | null): Composed {
-  const { b, settings } = input
+function compose(input: PipelineInput, res: number, decided: Composed | null): Composed {
+  const { settings } = input
   const { widthMm } = settings.size
   const shaped = settings.shape.kind !== 'image'
   // Without a Shape the model is A's printed part, not its canvas (#72):
@@ -342,20 +414,21 @@ function compose(input: PipelineInput, res: number, decided: BDecision | null): 
   // still locks and a plain rectangle does not.
   const aOutline = shaped ? Uint8Array.from({ length: silhouette.length }, (_, p) => (aBase[p * 4 + 3] >= 128 ? 1 : 0)) : silhouette
 
-  let bCentred: Uint8ClampedArray | null = null
-  let { placement, mirror } = settings.secondary
-  let bReverse = false
-  let faceBpx: Uint8ClampedArray | null = null
-  let bPlaced: Uint8ClampedArray | null = null
-  let bFit: { w: number; h: number } | null = null
-  let cropB: PixelBox | null = null
-  let bSize: Composed['bSize'] = null
-  if (b) {
-    const at = (img: RawImage, fit: { w: number; h: number }) => placeImage(img, grid, { cx: grid.width / 2, cy: grid.height / 2, ...fit, rotationDeg: 0 })
-    const full = { w: grid.width, h: grid.height }
+  const at = (img: RawImage, fit: { w: number; h: number }) => placeImage(img, grid, { cx: grid.width / 2, cy: grid.height / 2, ...fit, rotationDeg: 0 })
+  const full = { w: grid.width, h: grid.height }
+  const asked = askedPlacements(settings)
+  let locked = false
+  const layers: LayerOut[] = []
+  settings.added.forEach((e, i) => {
+    const b = input.added?.[e.id]
+    if (!b) return
+    let { mirror } = e
+    let placement = asked[i]
+    let reverse = false
     let src = b
     let fit = fittedSize(b.width, b.height, grid, 'contain')
     let centred = at(b, fit)
+    let crop: PixelBox | null = null
     /**
      * Without a Shape, A is cut to its printed part (#72), so a B tied to A is
      * cut too and fills the face as A does (stretched with it, unlinked): a
@@ -367,12 +440,13 @@ function compose(input: PipelineInput, res: number, decided: BDecision | null): 
       src = cropRaw(b, box)
       fit = full
       centred = at(src, full)
-      cropB = box
+      crop = box
     }
 
-    if (decided) {
-      ;({ bReverse, placement, mirror } = decided)
-      if (decided.cropB) cutTo(decided.cropB)
+    const before = decided?.layers.find((l) => l.e.id === e.id)
+    if (before) {
+      ;({ reverse, placement, mirror } = before)
+      if (before.crop) cutTo(before.crop)
     } else {
       const own = shaped ? null : alphaBox(b)
       const cut = own && cropRaw(b, own)
@@ -389,44 +463,49 @@ function compose(input: PipelineInput, res: number, decided: BDecision | null): 
        * guide: with none, nothing locks, wherever B is placed — an opaque
        * image matches any rectangle (its own mirror), so a lock would be a
        * guess. On the back face the chosen mirror is tried first, and may be
-       * `none`.
+       * `none`. Only the first layer that is one locks (#74): one back face.
        */
-      const candidates: Mirror[] = !hasOwnOutline(b) || !fits
+      const candidates: Mirror[] = locked || !hasOwnOutline(b) || !fits
         ? []
         : placement === 'back'
           ? [mirror, 'horizontal', 'vertical']
           : ['horizontal', 'vertical']
       for (const m of candidates) {
         if (iou(mirrorRgba(test, grid.width, grid.height, m), aOutline) >= REVERSE_IOU) {
-          bReverse = true
+          reverse = locked = true
           placement = 'back'
           mirror = m
           break
         }
       }
-      if (bReverse && own) cutTo(own)
+      if (reverse && own) cutTo(own)
       else if (cropA && b.width === input.a.width && b.height === input.a.height) cutTo(cropA)
     }
-    bFit = fit
-    bCentred = centred
-    bSize = { width: src.width, height: src.height }
+    layers.push({ e, reverse, placement, mirror, crop, src, fit, centred, placed: centred })
+  })
+  // One back face (#74): a locked reverse takes it from a layer that only asked for it.
+  if (locked) for (const l of layers) if (l.placement === 'back' && !l.reverse) l.placement = 'merge'
 
+  let faceBpx: Uint8ClampedArray | null = null
+  for (const l of layers) {
     // Mirror after placing, so moving B right on its own face is what the
     // back-face preview shows, and before reduction so preview and mesh agree.
-    const onBack = placement === 'back'
-    const t = settings.secondary.transform
+    const onBack = l.placement === 'back'
+    const t = l.e.transform
     const aT = settings.shape.transform
-    if (bReverse && shaped && !isIdentity(aT)) {
+    const { src } = l
+    if (l.reverse && shaped && !isIdentity(aT)) {
       // A locked reverse follows A wherever A has been moved (#52): mirrored, then placed by A's transform.
-      const flipped = { width: src.width, height: src.height, data: mirrorRgba(src.data, src.width, src.height, mirror) }
-      bPlaced = placeImage(flipped, grid, placedFrom(aT, fit, grid, widthMm))
+      const flipped = { width: src.width, height: src.height, data: mirrorRgba(src.data, src.width, src.height, l.mirror) }
+      l.placed = placeImage(flipped, grid, placedFrom(aT, l.fit, grid, widthMm))
     } else {
-      const placed = bReverse || isIdentity(t) ? centred : placeImage(src, grid, placedFrom(t, fit, grid, widthMm))
-      bPlaced = mirrorRgba(placed, grid.width, grid.height, onBack ? mirror : 'none')
+      const placed = l.reverse || isIdentity(t) ? l.centred : placeImage(src, grid, placedFrom(t, l.fit, grid, widthMm))
+      l.placed = mirrorRgba(placed, grid.width, grid.height, onBack ? l.mirror : 'none')
     }
 
-    if (onBack) faceBpx = bPlaced
-    else faceApx = mergeOver(faceApx, bPlaced, settings.secondary.mergeOpacity)
+    // Merged layers paint over what is below, in list order (#74).
+    if (onBack) faceBpx = l.placed
+    else faceApx = mergeOver(faceApx, l.placed, l.e.mergeOpacity)
   }
 
   // Nothing outside the outline takes part in the palette: a merged image
@@ -437,8 +516,9 @@ function compose(input: PipelineInput, res: number, decided: BDecision | null): 
     aBase[p * 4 + 3] = 0
   }
 
-  const paletteFaces = bCentred ? [aBase, bCentred] : [aBase]
-  return { grid, heightMm, aSize: { width: a.width, height: a.height }, bSize, faceApx, faceBpx, silhouette, bPlaced, bFit, aFit, bReverse, placement, mirror, cropA, cropB, paletteFaces }
+  const byId = [...layers].sort((x, y) => (x.e.id < y.e.id ? -1 : x.e.id > y.e.id ? 1 : 0))
+  const paletteFaces = [aBase, ...byId.map((l) => l.centred)]
+  return { grid, heightMm, cropA, aSize: { width: a.width, height: a.height }, faceApx, faceBpx, silhouette, layers, aFit, paletteFaces }
 }
 
 /** Longest edge of the full-resolution preview. */
@@ -475,11 +555,11 @@ export function buildModel(r: ImageResult, settings: Settings): BuiltModel {
  *  Which of its clusters survive the clean-up (`live`) does follow those
  *  sliders, the removals and the placement, so it is redone on that palette
  *  whenever any of them changes; a stale one folded a live color away (#86). */
-let plain: { a: RawImage; b: RawImage | null; key: string; liveKey: string; colors: RGB[]; printed: RGB[]; live: number[]; palette: PaletteEntry[] } | null = null
-function plainClusters(raw: PipelineInput): { colors: RGB[]; printed: RGB[]; live: number[]; palette: PaletteEntry[] } {
+let plain: { a: RawImage; added: Record<string, RawImage>; key: string; liveKey: string; colors: RGB[]; printed: RGB[]; live: number[]; palette: PaletteEntry[] } | null = null
+function plainClusters(raw: PipelineInput & { added: Record<string, RawImage> }): { colors: RGB[]; printed: RGB[]; live: number[]; palette: PaletteEntry[] } {
   const s = raw.settings
-  const none = { ...s.secondary.cleanup, transparent: [] as string[], backgroundOnly: false }
-  const settings: Settings = { ...s, transparent: [], backgroundOnly: false, secondary: { ...s.secondary, cleanup: none } }
+  const added = s.added.map((e) => ({ ...e, cleanup: { ...e.cleanup, transparent: [] as string[], backgroundOnly: false } }))
+  const settings: Settings = { ...s, transparent: [], backgroundOnly: false, added }
   // Guides are never in a run (#65).
   const liveKey = JSON.stringify({ ...settings, guides: null })
   const { removedColors: _r, depth: _d, backing: _b, smoothing: _s, straighten: _g, detail: _t, lineWidth: _w, guides: _u, ...chooses } = settings
@@ -487,12 +567,17 @@ function plainClusters(raw: PipelineInput): { colors: RGB[]; printed: RGB[]; liv
     ...chooses,
     // Neither moves nor recolours a cluster: the palette is A fitted and centred, the base is never clustered.
     shape: { ...chooses.shape, transform: null, baseHex: null },
-    secondary: { ...chooses.secondary, transform: null, mergeOpacity: null, cleanup: { contrast: none.contrast, noise: none.noise, sharpen: none.sharpen, regions: none.regions } },
+    // By id: the palette is clustered from the layers by id, so their order chooses nothing (#74).
+    added: chooses.added
+      .map(({ cleanup: c, ...e }) => ({ ...e, transform: null, mergeOpacity: null, cleanup: { contrast: c.contrast, noise: c.noise, noiseMethod: c.noiseMethod, sharpen: c.sharpen, regions: c.regions } }))
+      .sort((x, y) => (x.id < y.id ? -1 : x.id > y.id ? 1 : 0)),
   })
   const liveOf = (r: ImageResult) => r.palette.flatMap((p) => p.members ?? [p.index])
-  if (!plain || plain.a !== raw.a || plain.b !== raw.b || plain.key !== key) {
+  const ids = Object.keys(raw.added)
+  const sameImages = plain !== null && ids.length === Object.keys(plain.added).length && ids.every((id) => plain!.added[id] === raw.added[id])
+  if (!plain || plain.a !== raw.a || !sameImages || plain.key !== key) {
     const r = runImageStage({ ...raw, settings, overrides: {}, draft: true })
-    plain = { a: raw.a, b: raw.b, key, liveKey, colors: r.clusters, printed: r.printed, live: liveOf(r), palette: r.palette }
+    plain = { a: raw.a, added: raw.added, key, liveKey, colors: r.clusters, printed: r.printed, live: liveOf(r), palette: r.palette }
   } else if (plain.liveKey !== liveKey) {
     // The same palette, cleaned with the current sliders: no k-means.
     const r = runImageStage({ ...raw, settings, overrides: {}, draft: true, palette: plain.colors, printed: plain.printed })
@@ -522,111 +607,126 @@ function clusterMeans(faces: Uint8ClampedArray[], indices: Uint8Array[], fallbac
   })
 }
 
-export function runImageStage(raw: PipelineInput): ImageResult {
-  // Not placed yet: B is in the image preview only. The model and the palette
-  // are A's alone, so a B that is not on the model spends no filament (#25).
-  // SVG mode has no back face (#9): a B placed there is out of it, as if not placed.
-  const backInSvg = raw.settings.mode === 'svg' && raw.settings.secondary.placement === 'back'
-  if (raw.b && (raw.settings.secondary.placement === 'none' || backInSvg)) {
-    const r = runImageStage({ ...raw, b: null })
-    const grid = { width: r.view.width, height: r.view.height }
-    const fit = fittedSize(raw.b.width, raw.b.height, grid, 'contain')
-    const at = { cx: grid.width / 2, cy: grid.height / 2, ...fit, rotationDeg: 0 }
-    // Its transparent colors apply once it is placed and in the palette.
-    r.view.sourceB = new Uint8ClampedArray(placeImage(bleedEdgesCached(raw.b), grid, at))
-    r.placement = 'none'
-    return r
+/**
+ * `early`, when given, gets the result at the Mesh grid's resolution before
+ * the view pass redoes the clean-up at the image's own (#118): the same
+ * palette, ids and bounds, only coarser. Only when there is a view pass to
+ * wait for. Its buffers are its own, so the caller may transfer them.
+ */
+export function runImageStage(given: PipelineInput, early?: (r: ImageResult) => void): ImageResult {
+  const raw = withLayers(given)
+  const s0 = raw.settings
+  // Not placed yet: an added image is in the image preview only. The model and
+  // the palette leave it out, so it spends no filament (#25). SVG mode has no
+  // back face (#9): an image placed there is out of it, as if not placed.
+  const asked = askedPlacements(s0)
+  const out = s0.added.filter((e, i) => raw.added[e.id] && (asked[i] === 'none' || (s0.mode === 'svg' && asked[i] === 'back')))
+  if (out.length > 0) {
+    const first = s0.added[0]
+    const unplaced = (r: ImageResult): ImageResult => {
+      for (const e of out) r.placements[e.id] = 'none'
+      const grid = { width: r.view.width, height: r.view.height }
+      // Its transparent colors apply once it is placed and in the palette.
+      for (const e of out) {
+        const img = raw.added[e.id]
+        const fit = fittedSize(img.width, img.height, grid, 'contain')
+        r.view.layers[e.id] = new Uint8ClampedArray(placeImage(bleedEdgesCached(img), grid, { cx: grid.width / 2, cy: grid.height / 2, ...fit, rotationDeg: 0 }))
+        // Not placed, so not in the palette: its keys don't apply yet.
+        r.view.keyed[e.id] = r.view.layers[e.id]
+        r.layers[e.id] = { placement: 'none', mirror: e.mirror, reverse: false, fit: null, colors: [] }
+      }
+      if (out.includes(first)) {
+        r.view.sourceB = r.view.layers[first.id]
+        r.placement = 'none'
+      }
+      return r
+    }
+    const placed = Object.fromEntries(Object.entries(raw.added).filter(([id]) => !out.some((e) => e.id === id)))
+    return unplaced(runImageStage({ ...raw, added: placed }, early && ((e) => early(unplaced(e)))))
   }
   // Each image is cleaned with its own sliders (#36).
-  const ca = cleanupOf(raw.settings, 'a')
-  const cb = cleanupOf(raw.settings, 'b')
+  const ca = cleanupOf(s0, 'a')
+  const inRun = layersOf(raw)
+  // Every image's keys, placed or not, as B's were before #74.
+  const allKeys = [...ca.transparent, ...s0.added.flatMap((e) => e.cleanup.transparent)]
   // Transparent colors (#38): the palette comes from the images as they are,
   // then each image's keyed clusters go clear and the run repeats on that
   // palette, so clearing a color only takes it away.
-  if (!raw.palette && (ca.transparent.length > 0 || (raw.b && cb.transparent.length > 0))) {
+  if (!raw.palette && (ca.transparent.length > 0 || inRun.some((l) => l.e.cleanup.transparent.length > 0))) {
     // Keys and source pixels are matched to the printed colors: those are
     // the source's own (Local contrast, #16).
     const { colors, printed, live, palette } = plainClusters(raw)
-    const r = runImageStage({
-      ...raw,
-      palette: colors,
-      printed,
-      paletteLive: live,
-      originals: { a: raw.a, b: raw.b },
-      a: clearKeysCached(raw.a, printed, ca.transparent, ca.backgroundOnly, raw.settings.removedColors),
-      b: raw.b && clearKeysCached(raw.b, printed, cb.transparent, cb.backgroundOnly, raw.settings.removedColors),
-    })
-    const gone = keyedClusters(printed, [...ca.transparent, ...cb.transparent])
-    r.cleared = palette
-      .map((p, rank) => ({ p, rank }))
-      .filter(({ p }) => gone.has(p.index) && !r.palette.some((q) => q.index === p.index))
-      .map(({ p, rank }) => ({ center: p.center, coverage: p.coverage, rank }))
-    return r
+    const gone = keyedClusters(printed, allKeys)
+    const withCleared = (r: ImageResult): ImageResult => {
+      r.cleared = palette
+        .map((p, rank) => ({ p, rank }))
+        .filter(({ p }) => gone.has(p.index) && !r.palette.some((q) => q.index === p.index))
+        .map(({ p, rank }) => ({ center: p.center, coverage: p.coverage, rank }))
+      return r
+    }
+    const keyed = eachImage(raw, (img, c) => clearKeysCached(img, printed, c.transparent, c.backgroundOnly, s0.removedColors))
+    return withCleared(
+      runImageStage(
+        { ...keyed, palette: colors, printed, paletteLive: live, originals: { a: raw.a, added: raw.added } },
+        early && ((e) => early(withCleared(e))),
+      ),
+    )
   }
   const started = performance.now()
   // Edge pixels' matte colour is not artwork (bleedEdges).
-  const bled: PipelineInput = { ...raw, a: bleedEdgesCached(raw.a), b: raw.b && bleedEdgesCached(raw.b) }
-  const sharpenOn = ca.sharpen > 0 || (bled.b !== null && cb.sharpen > 0)
+  const bled = eachImage(raw, (img) => bleedEdgesCached(img))
+  const sharpenOn = ca.sharpen > 0 || inRun.some((l) => l.e.cleanup.sharpen > 0)
   const prepare = (from: PipelineInput, sharpened: boolean) => {
     // Noise reduction next, so JPG noise never reaches the palette (denoise).
-    const quiet: PipelineInput =
-      ca.noise > 0 || (from.b && cb.noise > 0)
-        ? {
-            ...from,
-            a: ca.noise > 0 ? denoiseCached(from.a, ca.noise) : from.a,
-            b: from.b && (cb.noise > 0 ? denoiseCached(from.b, cb.noise) : from.b),
-          }
-        : from
+    const quiet = eachImage(from, (img, c) => (c.noise > 0 ? denoiseCached(img, c.noise, c.noiseMethod) : img))
     // Then sharpening (sharpen): after noise reduction, or the noise is sharpened too.
-    const sharp: PipelineInput =
-      sharpened && sharpenOn
-        ? {
-            ...quiet,
-            a: ca.sharpen > 0 ? sharpenCached(quiet.a, ca.sharpen) : quiet.a,
-            b: quiet.b && (cb.sharpen > 0 ? sharpenCached(quiet.b, cb.sharpen) : quiet.b),
-          }
-        : quiet
+    const sharp = sharpened && sharpenOn ? eachImage(quiet, (img, c) => (c.sharpen > 0 ? sharpenCached(img, c.sharpen) : img)) : quiet
     // Then each region between the image's edges is flattened to one color, so
     // the reduction splits at edges rather than inside shading (flattenRegions):
     // the palette from the flat images, the pixels matched from the soft ones.
-    const fa = ca.regions > 0 ? flattenRegionsCached(sharp.a, ca.regions) : null
-    const fb = cb.regions > 0 && sharp.b ? flattenRegionsCached(sharp.b, cb.regions) : null
-    if (!fa && !fb) return { input: sharp, paletteInput: sharp, quiet, sharp }
-    return {
-      input: { ...sharp, a: fa ? fa.soft : sharp.a, b: fb ? fb.soft : sharp.b },
-      paletteInput: { ...sharp, a: fa ? fa.flat : sharp.a, b: fb ? fb.flat : sharp.b },
-      quiet,
-      sharp,
-    }
+    const flat = (img: RawImage, c: Cleanup) => (c.regions > 0 ? flattenRegionsCached(img, c.regions) : null)
+    const soft = eachImage(sharp, (img, c) => flat(img, c)?.soft ?? img)
+    if (soft === sharp) return { input: sharp, paletteInput: sharp, quiet, sharp }
+    return { input: soft, paletteInput: eachImage(sharp, (img, c) => flat(img, c)?.flat ?? img), quiet, sharp }
   }
   // Local contrast before both (#16), Sharpen after Noise reduction (#17): the
   // palette is chosen from and matched against the enhanced images, and prints
   // as the plain ones' colors.
-  const contrastOn = ca.contrast > 0 || (bled.b !== null && cb.contrast > 0)
+  const contrastOn = ca.contrast > 0 || inRun.some((l) => l.e.cleanup.contrast > 0)
   const plainStages = prepare(bled, false)
   const lifted =
     contrastOn || sharpenOn
-      ? prepare(
-          contrastOn
-            ? {
-                ...bled,
-                a: ca.contrast > 0 ? localContrastCached(bled.a, ca.contrast) : bled.a,
-                b: bled.b && (cb.contrast > 0 ? localContrastCached(bled.b, cb.contrast) : bled.b),
-              }
-            : bled,
-          true,
-        )
+      ? prepare(contrastOn ? eachImage(bled, (img, c) => (c.contrast > 0 ? localContrastCached(img, c.contrast) : img)) : bled, true)
       : plainStages
   const { input, paletteInput } = lifted
   const sharpened = lifted.sharp !== lifted.quiet
-  const { b, settings } = input
+  const { settings } = input
   const warnings: string[] = []
   const shaped = settings.shape.kind !== 'image'
 
   const mesh = compose(input, settings.resolution, null)
-  const { grid, faceApx, faceBpx, silhouette, bFit, aFit, bReverse, placement, mirror } = mesh
+  const { grid, faceApx, faceBpx, silhouette, aFit } = mesh
+  // Image B, the first added image, as the result reports it; and the one on the back face.
+  const bOf = (c: Composed) => c.layers.find((l) => l.e.id === settings.added[0]?.id) ?? null
+  const backOf = (c: Composed) => c.layers.find((l) => l.placement === 'back') ?? null
+  const bLayer = bOf(mesh)
+  // Which ids an image shows (its Image settings' chips, #74): inside its opaque
+  // pixels, or for A (null) wherever no merged layer is.
+  const merges = mesh.layers.filter((l) => l.placement === 'merge')
+  const idsUnder = (index: Uint8Array | null, px: Uint8ClampedArray | null): number[] => {
+    const ids = new Set<number>()
+    if (index)
+      for (let p = 0; p < index.length; p++)
+        if (px ? px[p * 4 + 3] >= 128 : !merges.some((l) => l.placed[p * 4 + 3] >= 128)) ids.add(index[p])
+    return [...ids]
+  }
+  // The images keyed but not cleaned up, for each layer's As placed pane: the loaded ones when nothing is keyed.
+  const keyedOf = (res: number, plain: Composed): Composed => (loaded === bled ? plain : compose(bled, res, mesh))
+  const placedOf = (c: Composed) => Object.fromEntries(c.layers.map((l) => [l.e.id, new Uint8ClampedArray(l.placed)]))
+  const back = backOf(mesh)
+  const cb = back?.e.cleanup ?? cleanupOf(settings, 'b')
   const silhouetteCount = silhouette.reduce((n, v) => n + v, 0)
-  const depthBlocked = b !== null && placement === 'back'
+  const depthBlocked = back !== null
 
   // One palette across both faces: a print uses one filament set. It comes
   // from the unplaced images (see paletteFaces); the placed faces are then
@@ -637,7 +737,7 @@ export function runImageStage(raw: PipelineInput): ImageResult {
   // upscaled faces to the source palette is what puts each boundary between
   // the source pixels. Nor from less: a coarser grid samples other pixels, and
   // each Mesh grid step swapped a color (ChessKids, 384 -> 512 -> 640).
-  const sourceRes = Math.max(mesh.aSize.width, mesh.aSize.height, mesh.bSize?.width ?? 0, mesh.bSize?.height ?? 0)
+  const sourceRes = Math.max(mesh.aSize.width, mesh.aSize.height, ...mesh.layers.flatMap((l) => [l.src.width, l.src.height]))
   const paletteRes = Math.min(VIEW_MAX, sourceRes)
   const paletteSrc =
     paletteRes !== settings.resolution || paletteInput !== input ? compose(paletteInput, paletteRes, mesh) : mesh
@@ -654,13 +754,14 @@ export function runImageStage(raw: PipelineInput): ImageResult {
   const indexA = faceApx !== mesh.paletteFaces[0] || paletteSrc !== mesh || sharpened ? assignToPalette(faceApx, q.colors) : q.indices[0]
   const indexB = faceBpx ? assignToPalette(faceBpx, q.colors) : null
 
-  // B's base color: its most common color as an image, wherever it sits —
-  // only when B has a base at all (see B_BASE_MIN_OPAQUE).
+  // The back image's base color: its most common color as an image, wherever
+  // it sits — only when it has a base at all (see B_BASE_MIN_OPAQUE).
   let bBase: number | null = null
-  if (b && paletteSrc.bFit) {
+  const paletteBack = backOf(paletteSrc)
+  if (paletteBack) {
     const n = new Array<number>(q.colors.length).fill(0)
-    const opaque = countCoverage(q.indices[1], q.colors.length, n)
-    const fit = paletteSrc.bFit
+    const opaque = countCoverage(q.indices[paletteSrc.paletteFaces.indexOf(paletteBack.centred)], q.colors.length, n)
+    const fit = paletteBack.fit
     if (opaque >= fit.w * fit.h * B_BASE_MIN_OPAQUE) bBase = n.reduce((best, v, c) => (v > n[best] ? c : best), 0)
   }
 
@@ -670,10 +771,13 @@ export function runImageStage(raw: PipelineInput): ImageResult {
   const baseRgb = parseHex(settings.shape.baseHex) ?? { r: 255, g: 255, b: 255 }
   // Under a Shape A's clear cells are the base, which prints (#52): Minimum line
   // width sees it as one more color, so a line on it is thickened onto it.
+  // Face A's pixels to their own pass's outline: the view pass adds its pair below (#89).
+  const outlineOfFaceA = new Map<Uint8ClampedArray, Uint8Array>([[faceApx, silhouette]])
   const lineWidth = (index: Uint8Array, px: Uint8ClampedArray, w: number, h: number, cell: number, c: Cleanup): number => {
-    if (!shaped || px !== faceApx || c.lineWidth <= 0) return enforceLineWidth(index, w, h, q.colors, c.lineWidth, cell)
+    const outline = shaped && c.lineWidth > 0 ? outlineOfFaceA.get(px) : undefined
+    if (!outline) return enforceLineWidth(index, w, h, q.colors, c.lineWidth, cell)
     const base = q.colors.length
-    for (let p = 0; p < index.length; p++) if (index[p] === NO_MATERIAL && silhouette[p]) index[p] = base
+    for (let p = 0; p < index.length; p++) if (index[p] === NO_MATERIAL && outline[p]) index[p] = base
     const n = enforceLineWidth(index, w, h, [...q.colors, baseRgb], c.lineWidth, cell)
     for (let p = 0; p < index.length; p++) if (index[p] === base) index[p] = NO_MATERIAL
     return n
@@ -681,21 +785,41 @@ export function runImageStage(raw: PipelineInput): ImageResult {
   const clean: Pass = (index, px, w, h, cell, c) => {
     smoothLabels(index, px, w, h, q.colors, Math.max(w, h) / sourceRes, c.smoothing)
     straightenLabels(index, w, h, q.colors.length, Math.max(w, h) / sourceRes, c.straighten)
-    despeckle(index, w, h, c.detail, cell, Math.max(w, h) / sourceRes)
+    despeckle(index, w, h, c.detail, cell, Math.max(w, h) / sourceRes, q.colors)
     // Minimum line width after Detail; what it folds away can leave a speck.
-    if (lineWidth(index, px, w, h, cell, c)) despeckle(index, w, h, c.detail, cell, Math.max(w, h) / sourceRes)
+    if (lineWidth(index, px, w, h, cell, c)) despeckle(index, w, h, c.detail, cell, Math.max(w, h) / sourceRes, q.colors)
   }
-  // Face A with B merged onto it: B's own Edge smoothing and Detail inside its
-  // placed area, A's everywhere else (#36). Equal values are one pass, as before.
-  const sameClean = ca.smoothing === cb.smoothing && ca.straighten === cb.straighten && ca.detail === cb.detail && ca.lineWidth === cb.lineWidth
-  const onFaceA = (pass: Pass, index: Uint8Array, px: Uint8ClampedArray, w: number, h: number, cell: number, bArea: Uint8ClampedArray | null): void => {
-    if (!bArea || sameClean) return pass(index, px, w, h, cell, ca)
-    const theirs = index.slice()
+  // Face A with layers merged onto it: each layer's own Edge smoothing and
+  // Detail inside its placed area, the topmost's where they overlap (#74), A's
+  // everywhere else (#36). Equal values are one pass, as before.
+  type Area = { px: Uint8ClampedArray; c: Cleanup }
+  const passKey = (c: Cleanup) => `${c.smoothing},${c.straighten},${c.detail},${c.lineWidth}`
+  const onFaceA = (pass: Pass, index: Uint8Array, px: Uint8ClampedArray, w: number, h: number, cell: number, areas: Area[]): void => {
+    const own = passKey(ca)
+    if (areas.every((x) => passKey(x.c) === own)) return pass(index, px, w, h, cell, ca)
+    const before = index.slice()
     pass(index, px, w, h, cell, ca)
-    pass(theirs, px, w, h, cell, cb)
-    for (let p = 0; p < index.length; p++) if (bArea[4 * p + 3] >= 128) index[p] = theirs[p]
+    const top = new Int16Array(index.length).fill(-1)
+    areas.forEach((x, i) => {
+      for (let p = 0; p < index.length; p++) if (x.px[4 * p + 3] >= 128) top[p] = i
+    })
+    const theirs = new Map<string, Uint8Array>()
+    for (let p = 0; p < index.length; p++) {
+      if (top[p] < 0) continue
+      const { c } = areas[top[p]]
+      const key = passKey(c)
+      if (key === own) continue
+      let r = theirs.get(key)
+      if (!r) {
+        r = before.slice()
+        pass(r, px, w, h, cell, c)
+        theirs.set(key, r)
+      }
+      index[p] = r[p]
+    }
   }
-  const mergedArea = placement === 'merge' ? mesh.bPlaced : null
+  const areasOf = (c: Composed): Area[] => c.layers.filter((l) => l.placement === 'merge').map((l) => ({ px: l.placed, c: l.e.cleanup }))
+  const mergedArea = areasOf(mesh)
   const cellMm = settings.size.widthMm / grid.width
   onFaceA(clean, indexA, faceApx, grid.width, grid.height, cellMm, mergedArea)
   if (indexB && faceBpx) clean(indexB, faceBpx, grid.width, grid.height, cellMm, cb)
@@ -715,12 +839,12 @@ export function runImageStage(raw: PipelineInput): ImageResult {
   // longer between two solid colors, so the clean-up keeps it as a ring of its
   // own: fold those into their neighbours (blendsOfCleared).
   if (input.palette && input.paletteLive) {
-    const cleared = keyedClusters(input.printed ?? input.palette, [...ca.transparent, ...cb.transparent])
+    const cleared = keyedClusters(input.printed ?? input.palette, allKeys)
     for (const c of blendsOfCleared(input.palette, cleared, input.paletteLive)) removedSet.add(c)
   }
   let keep: number[] | null = null
   const o = raw.originals
-  const loaded: PipelineInput = o ? { ...raw, a: bleedEdgesCached(o.a), b: o.b && bleedEdgesCached(o.b) } : bled
+  const loaded: PipelineInput = o ? eachImage({ ...raw, a: o.a, added: o.added }, (img) => bleedEdgesCached(img)) : bled
   // Each face's pixels before keying, so removal can tell key-cleared cells from the image's own alpha (#53).
   const unkeyed = new Map<Uint8ClampedArray, Uint8ClampedArray | null>()
   const unkeyFaces = (keyedFaces: Composed, plain: Composed): void => {
@@ -732,8 +856,8 @@ export function runImageStage(raw: PipelineInput): ImageResult {
     const plain = unkeyed.get(px)
     const keyed = plain ? Uint8Array.from({ length: w * h }, (_, p) => (px[4 * p + 3] < 128 && plain[4 * p + 3] >= 128 ? 1 : 0)) : null
     reassignRemoved(index, px, w, q.colors, removedSet, keep, keyed, chosen)
-    despeckle(index, w, h, c.detail, cell, Math.max(w, h) / sourceRes)
-    if (lineWidth(index, px, w, h, cell, c)) despeckle(index, w, h, c.detail, cell, Math.max(w, h) / sourceRes)
+    despeckle(index, w, h, c.detail, cell, Math.max(w, h) / sourceRes, q.colors)
+    if (lineWidth(index, px, w, h, cell, c)) despeckle(index, w, h, c.detail, cell, Math.max(w, h) / sourceRes, q.colors)
   }
   if (removedSet.size > 0) {
     const live = new Array<number>(q.colors.length).fill(0)
@@ -905,9 +1029,63 @@ export function runImageStage(raw: PipelineInput): ImageResult {
   // The image view: the same reduction at the artwork's own resolution. It
   // reuses the palette, removals, fill and B's placement from the mesh pass,
   // so the two never disagree on anything but detail.
-  const viewRes = Math.min(VIEW_MAX, sourceRes)
-  const full = viewRes > settings.resolution && !input.draft ? compose(input, viewRes, mesh) : mesh
-  const reduce = (px: Uint8ClampedArray, isB: boolean): Uint8Array => {
+  // No finer than the pane shows it (#118): a 2000 px image in a 600 px pane needs no view pass.
+  const viewRes = Math.min(VIEW_MAX, sourceRes, input.viewMax ?? Infinity)
+  const viewPass = viewRes > settings.resolution && !input.draft
+  const faces = (): Pick<ImageResult, 'faceA' | 'faceB'> => ({
+    faceA: { width: grid.width, height: grid.height, index: indexA, preview: renderIndexed(indexA, shownColors) },
+    faceB: indexB ? { width: grid.width, height: grid.height, index: indexB, preview: renderIndexed(indexB, shownColors) } : null,
+  })
+  const resultWith = (view: ViewFaces): ImageResult => ({
+    palette,
+    ...faces(),
+    plan,
+    bounds: { x: settings.size.widthMm, y: heightMm, z: zTop },
+    clusterCount: ids,
+    clusters: q.colors,
+    printed,
+    cleared: [],
+    depthBlocked,
+    backing: plan !== null ? null : backing,
+    backFill,
+    backFillShare,
+    backFillFrom,
+    bReverse: bLayer?.reverse ?? false,
+    placement: bLayer?.placement ?? addedOf(settings).placement,
+    mirror: bLayer?.mirror ?? addedOf(settings).mirror,
+    placements: Object.fromEntries(mesh.layers.map((l) => [l.e.id, l.placement])),
+    layers: Object.fromEntries(
+      mesh.layers.map((l) => [l.e.id, { placement: l.placement, mirror: l.mirror, reverse: l.reverse, fit: l.fit, colors: idsUnder(l.placement === 'back' ? indexB : indexA, l.placed) }]),
+    ),
+    aColors: idsUnder(indexA, null),
+    bFit: bLayer?.fit ?? null,
+    aAspect: mesh.aSize.height / mesh.aSize.width,
+    aFit,
+    view,
+    elapsedMs: performance.now() - started,
+    warnings: [...warnings],
+  })
+  // The view pass is most of a run on an image larger than the Mesh grid, so
+  // the mesh pass's picture goes out first, in fresh buffers (#118).
+  if (early && viewPass) {
+    const source = input === loaded ? mesh : compose(loaded, settings.resolution, mesh)
+    early(
+      resultWith({
+        width: grid.width,
+        height: grid.height,
+        a: renderIndexed(indexA, shownColors),
+        b: indexB ? renderIndexed(indexB, shownColors) : null,
+        sourceA: new Uint8ClampedArray(source.faceApx),
+        sourceB: bOf(source) ? new Uint8ClampedArray(bOf(source)!.placed) : null,
+        layers: placedOf(source),
+        keyed: placedOf(keyedOf(settings.resolution, source)),
+        outline: shaped ? edgeOf(mesh.silhouette, grid) : null,
+      }),
+    )
+  }
+  const full = viewPass ? compose(input, viewRes, mesh) : mesh
+  outlineOfFaceA.set(full.faceApx, full.silhouette)
+  const reduce =(px: Uint8ClampedArray, isB: boolean): Uint8Array => {
     if (full === mesh) return isB ? indexB! : indexA
     const index = assignToPalette(px, q.colors)
     const cell = settings.size.widthMm / full.grid.width
@@ -916,7 +1094,7 @@ export function runImageStage(raw: PipelineInput): ImageResult {
       clean(index, px, w, h, cell, cb)
       removeFrom(index, px, w, h, cell, cb)
     } else {
-      const area = placement === 'merge' ? full.bPlaced : null
+      const area = areasOf(full)
       onFaceA(clean, index, px, w, h, cell, area)
       onFaceA(removeFrom, index, px, w, h, cell, area)
     }
@@ -934,51 +1112,12 @@ export function runImageStage(raw: PipelineInput): ImageResult {
     a: renderIndexed(reduce(full.faceApx, false), shownColors),
     b: full.faceBpx ? renderIndexed(reduce(full.faceBpx, true), shownColors) : null,
     sourceA: new Uint8ClampedArray(original.faceApx),
-    sourceB: original.bPlaced ? new Uint8ClampedArray(original.bPlaced) : null,
+    sourceB: bOf(original) ? new Uint8ClampedArray(bOf(original)!.placed) : null,
+    layers: placedOf(original),
+    keyed: placedOf(keyedOf(full === mesh ? settings.resolution : viewRes, original)),
     outline: shaped ? edgeOf(full.silhouette, full.grid) : null,
   }
-
-  const faceA: QuantizedFace = {
-    width: grid.width,
-    height: grid.height,
-    index: indexA,
-    preview: renderIndexed(indexA, shownColors),
-  }
-
-  const faceB: QuantizedFace | null = indexB
-    ? {
-        width: grid.width,
-        height: grid.height,
-        index: indexB,
-        preview: renderIndexed(indexB, shownColors),
-      }
-    : null
-
-  return {
-    palette,
-    faceA,
-    faceB,
-    plan,
-    bounds: { x: settings.size.widthMm, y: heightMm, z: zTop },
-    clusterCount: ids,
-    clusters: q.colors,
-    printed,
-    cleared: [],
-    depthBlocked,
-    backing: plan !== null ? null : backing,
-    backFill,
-    backFillShare,
-    backFillFrom,
-    bReverse,
-    placement,
-    mirror,
-    bFit,
-    aAspect: mesh.aSize.height / mesh.aSize.width,
-    aFit,
-    view,
-    elapsedMs: performance.now() - started,
-    warnings,
-  }
+  return resultWith(view)
 }
 
 /** A color holding less of the image than this is a rim or noise, not one to
@@ -992,12 +1131,14 @@ export const SUGGEST_MIN_SHARE = 0.005
  *  run at that count must hold every one of those colors (within
  *  `SUGGEST_MATCH_DE`), or it takes one more, up to 16. A Shape's base color
  *  is not the image's, so it does not count. */
-export function suggestColors(a: RawImage, settings: Settings): number {
+export function suggestColors(a: RawImage, settings: Settings, added: Record<string, RawImage> = {}): number {
+  // With the placed layers too (#74): what the images have together, their keys aside like A's.
+  const unkeyed = settings.added.map((e) => ({ ...e, cleanup: { ...e.cleanup, transparent: [] } }))
   const palette = (maxColors: number) =>
     runImageStage({
       a,
-      b: null,
-      settings: { ...settings, maxColors, removedColors: [], transparent: [] },
+      added,
+      settings: { ...settings, maxColors, removedColors: [], transparent: [], added: unkeyed },
       overrides: {},
       draft: true,
     }).palette.filter((p) => !p.base && p.coverage >= SUGGEST_MIN_SHARE)

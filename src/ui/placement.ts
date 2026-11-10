@@ -2,13 +2,15 @@
  *  its snap guides, shared by the model gizmo and the image preview's. */
 import { placedFrom } from '../core/pipeline'
 import { boxLines, snapAngle, snapBox, type Box, type SnapLine } from '../core/snap'
-import type { Mirror, Transform } from '../core/types'
+import { layerOf, letterOfId, withAdded, type ImageKey, type Mirror, type Transform } from '../core/types'
 import { useApp } from '../state/store'
 
 /** What the placement gizmo needs, refreshed every React render. */
 export interface Placement {
-  /** whose transform it is: B's, or A's on a Shape's base (#52) */
-  side: 'a' | 'b'
+  /** whose transform it is: an added image's (by id, #74), or A's ('a') on a Shape's base (#52) */
+  side: ImageKey
+  /** its letter, for labels */
+  letter: string
   fit: { w: number; h: number }
   transform: Transform
   mirror: Mirror
@@ -72,9 +74,9 @@ export function boxMm(p: Placement): Box {
 type AppState = ReturnType<typeof useApp.getState>
 
 /** What a drag on `p` can snap to: the face's edges and centre (the shape,
- *  or A's outline box), the other image on the same face, and a Shape's ring
- *  hole. */
-export function snapLines(p: Placement, settings: AppState['settings'], result: AppState['result'], hasB: boolean): Placement['lines'] {
+ *  or A's outline box), every other image on the same face (#74), and a
+ *  Shape's ring hole. */
+export function snapLines(p: Placement, settings: AppState['settings'], result: AppState['result']): Placement['lines'] {
   // shortcut: without a Shape this is the face's box, not the silhouette's own
   // bounds (the UI has no index map); use those if a transparent margin matters.
   const face = (half: number): SnapLine[] => [
@@ -85,16 +87,19 @@ export function snapLines(p: Placement, settings: AppState['settings'], result: 
   const xs = face(p.W / 2)
   const ys = face(p.H / 2)
   if (!result) return { xs, ys }
-  // The other image, when it lies on this face too.
-  const other: Placement | null =
-    p.side === 'a' && hasB && result.bFit && result.placement === 'merge' && !result.bReverse
-      ? { ...p, side: 'b', fit: result.bFit, transform: settings.secondary.transform }
-      : p.side === 'b' && p.zFace > 0 && result.aFit
-      ? { ...p, side: 'a', fit: result.aFit, transform: settings.shape.transform, mirror: 'none' }
-      : null
-  if (other) {
+  // The other images on this face: the back face holds one, so only the front has others.
+  const others: Placement[] = []
+  if (p.zFace > 0) {
+    if (p.side !== 'a' && result.aFit) others.push({ ...p, side: 'a', letter: 'A', fit: result.aFit, transform: settings.shape.transform, mirror: 'none' })
+    settings.added.forEach((e) => {
+      const info = result.layers[e.id]
+      if (e.id === p.side || !info?.fit || info.placement !== 'merge' || info.reverse) return
+      others.push({ ...p, side: e.id, letter: letterOfId(e.id), fit: info.fit, transform: e.transform, mirror: 'none' })
+    })
+  }
+  for (const other of others) {
     const o = boxMm(other)
-    const name = other.side.toUpperCase() + "'s"
+    const name = other.letter + "'s"
     xs.push(...boxLines(o.x0, o.x1, name))
     ys.push(...boxLines(o.y0, o.y1, name))
   }
@@ -148,47 +153,52 @@ export function snapTransform(p: Placement, mode: DragMode, t: Transform, tol: n
   return { t: next, guides: { x: s.x?.line.at ?? null, y: s.y?.line.at ?? null, label: '' } }
 }
 
-/** The image `side` moves on its face, or null: B (not locked to the base's
- *  reverse), or A only on a Shape's base (#52), where it is a facepaint. */
+/** The image `key` moves on its face, or null: an added image placed on the
+ *  model and not locked to the base's reverse (#74), or A only on a Shape's
+ *  base (#52), where it is a facepaint. */
 export function placementOf(
-  side: 'a' | 'b',
+  key: ImageKey,
   result: AppState['result'],
   settings: AppState['settings'],
-  hasB: boolean,
   patchSettings: AppState['patchSettings'],
 ): Placement | null {
-  const p: Placement | null =
-    result?.aFit && side === 'a'
-      ? {
-          side: 'a',
-          fit: result.aFit,
-          transform: settings.shape.transform,
-          mirror: 'none',
-          zFace: result.bounds.z,
-          W: result.bounds.x,
-          H: result.bounds.y,
-          gw: result.faceA.width,
-          gh: result.faceA.height,
-          onChange: (transform) => patchSettings({ shape: { ...useApp.getState().settings.shape, transform } }),
-          lines: NO_LINES,
-        }
-      : result?.bFit && hasB && side === 'b' && !result.bReverse
-      ? {
-          side: 'b',
-          fit: result.bFit,
-          transform: settings.secondary.transform,
-          mirror: result.placement === 'back' ? result.mirror : 'none',
-          zFace: result.placement === 'back' ? 0 : result.bounds.z,
-          W: result.bounds.x,
-          H: result.bounds.y,
-          gw: result.faceA.width,
-          gh: result.faceA.height,
-          onChange: (transform) =>
-            patchSettings({ secondary: { ...useApp.getState().settings.secondary, transform } }),
-          lines: NO_LINES,
-        }
-      : null
-  if (p) p.lines = snapLines(p, settings, result, hasB)
+  if (!result) return null
+  const face = { W: result.bounds.x, H: result.bounds.y, gw: result.faceA.width, gh: result.faceA.height, lines: NO_LINES }
+  let p: Placement | null = null
+  if (key === 'a') {
+    if (result.aFit)
+      p = {
+        ...face,
+        side: 'a',
+        letter: 'A',
+        fit: result.aFit,
+        transform: settings.shape.transform,
+        mirror: 'none',
+        zFace: result.bounds.z,
+        onChange: (transform) => patchSettings({ shape: { ...useApp.getState().settings.shape, transform } }),
+      }
+  } else {
+    const e = layerOf(settings, key)
+    const info = e && result.layers[e.id]
+    if (e && info?.fit && !info.reverse && info.placement !== 'none') {
+      const id = e.id
+      const back = info.placement === 'back'
+      p = {
+        ...face,
+        side: id,
+        letter: letterOfId(id),
+        fit: info.fit,
+        transform: e.transform,
+        mirror: back ? info.mirror : 'none',
+        zFace: back ? 0 : result.bounds.z,
+        onChange: (transform) => {
+          const s = useApp.getState().settings
+          patchSettings({ added: withAdded(s, s.added.findIndex((x) => x.id === id), { transform }) })
+        },
+      }
+    }
+  }
+  if (p) p.lines = snapLines(p, settings, result)
   return p
 }
 

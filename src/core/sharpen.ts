@@ -2,6 +2,7 @@ import { cv, rgbMat } from './cv'
 import { labToRgb, rgbToLab } from './color'
 import { assignToPalette } from './quantize'
 import type { RawImage, RGB } from './types'
+import { recent } from './cache'
 
 /**
  * Sharpen before the palette is chosen (#17): an unsharp mask in Lab, so a
@@ -54,13 +55,19 @@ export function sharpen(src: RawImage, level: number): RawImage {
 
 const cache = new WeakMap<RawImage, Map<number, RawImage>>()
 
-/** sharpen, once per image and level. */
+/** sharpen, remembered for the image's last levels. */
 export function sharpenCached(src: RawImage, level: number): RawImage {
-  let byLevel = cache.get(src)
-  if (!byLevel) cache.set(src, (byLevel = new Map()))
-  let out = byLevel.get(level)
-  if (!out) byLevel.set(level, (out = sharpen(src, level)))
-  return out
+  return recent(cache, src, level, () => sharpen(src, level))
+}
+
+/** Already cached, so nothing to compute ahead (#118). */
+export function sharpenIsCached(src: RawImage, level: number): boolean {
+  return cache.get(src)?.has(level) ?? false
+}
+
+/** A result computed elsewhere (in strips, #118), for sharpenCached to return. */
+export function primeSharpen(src: RawImage, level: number, out: RawImage): void {
+  recent(cache, src, level, () => out)
 }
 
 /**

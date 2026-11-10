@@ -1,4 +1,4 @@
-A short guided tour (#62): one step at a time, a dimmed window with a cut-out over the step's target and a callout beside it. Shown on the first launch and again from **Take the tour** in the title bar.
+A short guided tour (#62): one step at a time, a dimmed window with a cut-out over the step's target and a callout beside it. Shown on the first launch and again from **Take the tour** in the title bar's Settings flyout (#123).
 
 ## Parts
 - `sp-tour`: the layer, fixed over the window. It never takes a click itself (`pointer-events: none`), so the app works the same under it; only the callout does.

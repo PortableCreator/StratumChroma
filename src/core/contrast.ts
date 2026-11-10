@@ -1,5 +1,6 @@
 import { cv, rgbMat } from './cv'
 import type { RawImage } from './types'
+import { recent } from './cache'
 
 /** The lift is taken from L blurred by this many source pixels and added to the
  *  real L, so contrast between areas grows and JPG noise inside one does not. */
@@ -60,11 +61,7 @@ export function localContrast(src: RawImage, level: number): RawImage {
 
 const cache = new WeakMap<RawImage, Map<number, RawImage>>()
 
-/** localContrast, once per image and level, like denoiseCached. */
+/** localContrast, remembered for the image's last levels. */
 export function localContrastCached(src: RawImage, level: number): RawImage {
-  let byLevel = cache.get(src)
-  if (!byLevel) cache.set(src, (byLevel = new Map()))
-  let out = byLevel.get(level)
-  if (!out) byLevel.set(level, (out = localContrast(src, level)))
-  return out
+  return recent(cache, src, level, () => localContrast(src, level))
 }

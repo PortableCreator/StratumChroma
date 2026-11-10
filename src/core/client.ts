@@ -2,13 +2,15 @@ import type { BuiltModel, ImageResult } from './pipeline'
 import type { SvgArt } from './svg'
 import type { PackagePart } from './threemf'
 import type { WorkerRequest, WorkerResponse } from './worker'
-import type { RawImage, Settings, Side } from './types'
+import type { RawImage, Settings } from './types'
 
 /** Promise wrapper around the pipeline worker. */
 
 type Pending = {
   resolve: (value: never) => void
   reject: (reason: Error) => void
+  /** a run's coarse result, ahead of its own (#118) */
+  early?: (result: ImageResult) => void
 }
 
 export class PipelineClient {
@@ -22,6 +24,7 @@ export class PipelineClient {
       const msg = event.data
       const entry = this.pending.get(msg.runId)
       if (!entry) return
+      if (msg.type === 'early') return entry.early?.(msg.result)
       this.pending.delete(msg.runId)
 
       if (msg.type === 'error') {
@@ -41,38 +44,50 @@ export class PipelineClient {
     }
   }
 
-  /** Hand the worker a decoded image. It keeps it, so later runs ship only
-   *  settings. The pixel buffer is transferred, not copied. */
-  setImage(side: Side, image: RawImage | null): void {
-    const msg: WorkerRequest = { type: 'setImage', side, image }
+  /** Hand the worker a decoded image: 'a' for the base, else an added image's
+   *  id (#74). It keeps it, so later runs ship only settings. The pixel buffer
+   *  is transferred, not copied. */
+  setImage(id: string, image: RawImage | null): void {
+    const msg: WorkerRequest = { type: 'setImage', id, image }
     this.worker.postMessage(msg, image ? [image.data.buffer] : [])
   }
 
-  private send<T>(msg: WorkerRequest & { runId: number }): Promise<T> {
+  private send<T>(msg: WorkerRequest & { runId: number }, early?: (result: ImageResult) => void): Promise<T> {
     return new Promise<T>((resolve, reject) => {
       this.pending.set(msg.runId, {
         resolve: resolve as (value: never) => void,
         reject,
+        early,
       })
       this.worker.postMessage(msg)
     })
   }
 
-  /** The image stage, and the model stage or the SVG too when asked. */
+  /** The image stage, and the model stage or the SVG too when asked; `early`
+   *  gets the coarse result first on an image larger than the Mesh grid. */
   run(
     settings: Settings,
     overrides: Record<number, string>,
     draft = false,
     withModel = false,
     withSvg = false,
+    early?: (result: ImageResult) => void,
+    /** the Result pane's size on screen, device px (#118) */
+    viewMax?: number,
   ): { runId: number; done: Promise<{ result: ImageResult; model: BuiltModel | null; svg: SvgArt | null }> } {
     const runId = this.nextId++
-    return { runId, done: this.send({ type: 'run', runId, settings, overrides, draft, withModel, withSvg }) }
+    return { runId, done: this.send({ type: 'run', runId, settings, overrides, draft, withModel, withSvg, viewMax }, early) }
   }
 
   /** The model stage on the last run's image stage. */
   model(): Promise<BuiltModel> {
     return this.send<BuiltModel>({ type: 'model', runId: this.nextId++ })
+  }
+
+  /** How many filter workers Settings > Image processing allows (#123). */
+  setPool(size: number): void {
+    const msg: WorkerRequest = { type: 'pool', size }
+    this.worker.postMessage(msg)
   }
 
   /** Max colors for side A as just loaded (#68). */

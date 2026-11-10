@@ -21,6 +21,13 @@ export const IconExport = (p: IconProps) =>
 export const IconLink = (p: IconProps) =>
   box(<path d="M6.5 9.5 9.5 6.5M7 4.5l1.2-1.2a2.5 2.5 0 0 1 3.5 3.5L10.5 8M9 11.5l-1.2 1.2a2.5 2.5 0 0 1-3.5-3.5L5.5 8" />, p)
 
+/** Six dots: a drag handle (#79), filled rather than stroked. */
+export const IconGrip = () => (
+  <svg viewBox="0 0 10 16" aria-hidden="true">
+    {[3, 8, 13].flatMap((y) => [<circle key={`a${y}`} cx="3" cy={y} r="1.3" />, <circle key={`b${y}`} cx="7" cy={y} r="1.3" />])}
+  </svg>
+)
+
 export const IconFit = (p: IconProps) =>
   box(<path d="M2 6V2h4M10 2h4v4M14 10v4h-4M6 14H2v-4" />, p)
 
@@ -90,6 +97,17 @@ export const IconPlus = (p: IconProps) => box(<path d="M8 3v10M3 8h10" />, p)
 /** Collapse / expand a side panel: a panel edge with a chevron. */
 export const IconPanel = (p: IconProps & { open: boolean }) =>
   box(<path d={p.open ? 'M2.5 2.5v11M10 5 7 8l3 3' : 'M2.5 2.5v11M7 5l3 3-3 3'} />, p)
+
+/** Settings (#123): a gear, its teeth a dashed ring. */
+export const IconSettings = (p: IconProps) =>
+  box(
+    <>
+      <circle cx="8" cy="8" r="2.2" />
+      <circle cx="8" cy="8" r="4.6" />
+      <circle cx="8" cy="8" r="5.9" strokeWidth="2.2" strokeDasharray="2.1 2.53" />
+    </>,
+    p,
+  )
 
 export const IconHelp = (p: IconProps) =>
   box(

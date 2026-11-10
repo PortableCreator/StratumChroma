@@ -2,14 +2,17 @@ import { create } from 'zustand'
 import { PipelineClient, decodeImage } from '../core/client'
 import { depthIsBlocked, type BuiltModel, type ImageResult } from '../core/pipeline'
 import { DEFAULT_BAND_LAYERS } from '../core/depth'
-import { buildProject, parseProject } from '../core/project'
+import { buildProject, fromCanvasFace, parseProject } from '../core/project'
 import { svgDocument, type SvgArt } from '../core/svg'
 import type { OpenedProject, RecentProject } from '../../electron/preload'
-import { DEFAULT_CLEANUP, DEFAULT_SETTINGS, cleanupOf, type Cleanup, type RGB, type Mirror, type Placement, type Settings, type Side } from '../core/types'
+import { DEFAULT_ADDED, DEFAULT_CLEANUP, DEFAULT_SETTINGS, addedOf, cleanupOf, layerOf, letterOfId, newLayerId, withAdded, type AddedImage, type Cleanup, type ImageKey, type RGB, type Mirror, type Placement, type Settings } from '../core/types'
 import { toHex } from '../core/color'
 import { shapeHeightMm } from '../core/shapes'
 
-export const APP_VERSION = '0.3.0'
+import { version } from '../../package.json'
+
+/** Written into the 3MF's Application metadata; package.json's, so a release bumps it once (#95). */
+export const APP_VERSION = version
 
 /** A question for the Dialog (#70); the last action is the primary. */
 export interface Question {
@@ -25,6 +28,40 @@ export interface ImageSlot {
   height: number
   byteSize: number
   url: string
+}
+
+export interface Images {
+  a: ImageSlot | null
+  /** in load order; each goes with the `settings.added` entry of its id, whose
+   *  list is the layer order (#74) */
+  added: { id: string; slot: ImageSlot }[]
+}
+
+/** How many images may be added besides A (#74): letters A to H. */
+// shortcut: a fixed cap, as each image is decoded in the worker and every filter worker; measure memory before raising it.
+export const MAX_ADDED = 7
+
+/** The image `key` names: A, or an added image by id ('b' is the first, #74). */
+export function slotOf(images: Images, settings: Settings, key: ImageKey): ImageSlot | null {
+  return key === 'a' ? images.a : layerSlot(images, layerOf(settings, key)?.id)
+}
+
+/** The letter shown for an image: A for the base, else its layer's, which stays put when layers move (#79). */
+export function letterOf(settings: Settings, key: ImageKey): string {
+  if (key === 'a') return 'A'
+  const e = layerOf(settings, key)
+  return e ? letterOfId(e.id) : '?'
+}
+
+/** An added image's slot, by its id (#74). */
+export function layerSlot(images: Images, id: string | undefined): ImageSlot | null {
+  return images.added.find((x) => x.id === id)?.slot ?? null
+}
+
+/** The added list with `f` on each entry; the same list when no entry changes (#96). */
+function mapAdded(s: Settings, f: (e: AddedImage) => AddedImage): AddedImage[] {
+  const next = s.added.map(f)
+  return next.every((e, i) => e === s.added[i]) ? s.added : next
 }
 
 export type ModelView = 'front' | 'back' | 'iso'
@@ -44,7 +81,8 @@ interface AppState {
   /** what the project looked like at the last new / open / save; compared by
    *  reference, so any edit since then counts as unsaved */
   clean: Pick<AppState, 'images' | 'settings' | 'overrides'>
-  images: { a: ImageSlot | null; b: ImageSlot | null }
+  /** by id (#74); side B is the image of settings.added[0] */
+  images: Images
   settings: Settings
   overrides: Record<number, string>
   /** model edits to step back to and forward again (#28), newest last */
@@ -72,13 +110,16 @@ interface AppState {
   libraryOpen: boolean
   /** mm rulers and their guides on the image panes (#65); remembered */
   rulers: boolean
+  /** Settings > Image processing (#123): how many cores Noise reduction and Sharpen may use; remembered */
+  processing: Processing
   /** swatch under the pointer or focus; the image view fades every other color */
   focusColor: RGB | null
   /** a Background only chip (#63): only its part reaching the edge, through these keyed colors */
   focusEdge: RGB[] | null
-  selectedSide: Side
+  /** the selected image: 'a' or a layer id (#74) */
+  selectedSide: ImageKey
   /** the image whose settings are open in place of the model view (#25) */
-  editing: Side | null
+  editing: ImageKey | null
   /** the eyedropper is armed for a palette row or the Shape's base (#56) */
   picking: { index: number } | { base: true } | null
   /** Alt is held (#56): every eyedropper shows, and Alt + click arms one */
@@ -97,26 +138,33 @@ interface AppState {
 
   importImage(): Promise<void>
   importFromBytes(bytes: Uint8Array, name: string, path: string | null): Promise<void>
-  removeImage(side: Side): void
+  removeImage(key: ImageKey): void
+  /** remove an added image and its settings entry (#74) */
+  removeLayer(id: string): void
   swapSides(): void
-  selectSide(side: Side): void
+  /** an added image becomes A, and A takes its place in the layers (#74) */
+  makePrimary(id: string): void
+  /** move an added image to `toIndex` in the layer order (#74, for #79): an undo step */
+  moveLayer(id: string, toIndex: number): void
+  selectSide(key: ImageKey): void
   /** open an image's settings in place of the model view; it also selects it */
-  editImage(side: Side): void
+  editImage(key: ImageKey): void
   stopEditing(): void
 
   patchSettings(patch: Partial<Settings>): void
   /** one image's clean-up sliders (#36) */
-  patchCleanup(side: Side, patch: Partial<Cleanup>): void
+  patchCleanup(key: ImageKey, patch: Partial<Cleanup>): void
   /** Width, Height or the link between them (#72) */
   setSize(patch: Partial<Pick<Settings['size'], 'widthMm' | 'heightMm' | 'linked'>>): void
   /** make a palette color clear, in A and in a merged B (#38) */
   makeTransparent(index: number): void
   /** make a color clear in one image, or bring it back (#38) */
-  toggleTransparent(side: Side, hexes: string[]): void
+  toggleTransparent(key: ImageKey, hexes: string[]): void
   /** bring a transparent color back in every image */
   restoreTransparent(hex: string): void
-  setPlacement(placement: Placement): void
-  setMirror(mirror: Mirror): void
+  /** B's placement, or the added image `id`'s (#74): one on the back face moves the one there to the front */
+  setPlacement(placement: Placement, id?: string): void
+  setMirror(mirror: Mirror, id?: string): void
   setDepthEnabled(enabled: boolean): void
   setBandLayers(at: number, layers: number): void
   reorderBand(from: number, to: number): void
@@ -128,6 +176,9 @@ interface AppState {
   renderModel(): Promise<void>
   setAutoRender(on: boolean): void
   setRulers(on: boolean): void
+  setProcessing(p: Processing): void
+  /** a pane shows the image at this many device px on its long side (#118); a larger one than drawn redraws */
+  showViewAt(px: number): void
   /** ruler guides (#65): undoable and saved, but display only, so no run */
   setGuides(guides: Settings['guides']): void
   /** open column 4 and build what the mode makes: the SVG or the model */
@@ -170,11 +221,43 @@ let restoring = false
 
 const client = new PipelineClient()
 
+/**
+ * Max colors for a freshly loaded A (#68), in a helper worker of its own on a
+ * copy of the image, so the first result doesn't wait for it (#118). The
+ * helper goes once it answers; null when it fails.
+ */
+function suggestInParallel(raw: { width: number; height: number; data: Uint8ClampedArray }, settings: Settings): Promise<number | null> {
+  const helper = new PipelineClient()
+  helper.setImage('a', { width: raw.width, height: raw.height, data: raw.data.slice() })
+  return helper
+    .suggestColors(settings)
+    .catch(() => null)
+    .finally(() => helper.dispose())
+}
+
+/** Settings > Image processing (#123): the filter workers each takes, each holding its own OpenCV (~55 MB). */
+export type Processing = 'off' | 'balanced' | 'fast'
+const PROCESSING = 'stratumchroma.processing'
+const POOL_FOR: Record<Processing, number> = { off: 0, balanced: 2, fast: 6 } // the worker caps fast at cores - 2
+const stored = localStorage.getItem(PROCESSING)
+const savedProcessing: Processing = stored === 'off' || stored === 'fast' ? stored : 'balanced'
+client.setPool(POOL_FOR[savedProcessing])
+
 /** Two settings that differ in the ruler guides alone (#65): display only, so no run. */
 const onlyGuides = (a: Settings, b: Settings) => a.guides !== b.guides && JSON.stringify({ ...a, guides: 0 }) === JSON.stringify({ ...b, guides: 0 })
 
+/** The Result pane's size on screen in device px, rounded up to VIEW_STEP (#118); 0 until a pane reports. */
+let viewNeed = 0
+/** What the last run drew the view for. */
+let viewDrawn = 0
+const VIEW_STEP = 256
+
 /** Debounced regenerate. The slider README asks for ~150ms. */
 let runTimer: ReturnType<typeof setTimeout> | null = null
+/** How long a dragged slider must rest before it runs (#118). */
+const SLIDER_SETTLE_MS = 300
+/** A pointer is down on a slider. */
+let sliding = false
 let inFlight = false
 let again = false
 /** a model was asked for (Render model, Export, a drag ending) and not built yet */
@@ -203,13 +286,48 @@ function projectNameFrom(fileName: string): string {
 }
 
 export const useApp = create<AppState>((set, get) => {
+  /**
+   * Placing an added image brings its colors into the shared palette (#74): Max
+   * colors is raised to what the images have together, never lowered (the user
+   * may have set it). Part of the placing, outside undo history like the load's
+   * (#68), and dropped if anything changed meanwhile.
+   */
+  function raiseColorsForLayers(): void {
+    const before = useApp.getState()
+    void client
+      .suggestColors(before.settings)
+      .then((n) => {
+        const now = useApp.getState()
+        if (now.settings !== before.settings || now.images !== before.images || n <= now.settings.maxColors) return
+        restoring = true
+        useApp.setState({ settings: { ...now.settings, maxColors: n }, autoColors: n })
+        restoring = false
+        schedule(0)
+      })
+      .catch(() => {})
+  }
+
   function schedule(delay = 150): void {
     if (runTimer) clearTimeout(runTimer)
+    // A slider being dragged runs once it has stopped moving, not on every step (#118).
     runTimer = setTimeout(() => {
       runTimer = null
       void regenerate()
-    }, delay)
+    }, sliding ? Math.max(delay, SLIDER_SETTLE_MS) : delay)
   }
+  // Letting go runs what the drag held back at once.
+  const release = () => {
+    if (!sliding) return
+    sliding = false
+    if (runTimer) schedule(0)
+  }
+  window.addEventListener('pointerdown', (e) => {
+    if (e.target instanceof HTMLInputElement && e.target.type === 'range') sliding = true
+  }, true)
+  window.addEventListener('pointerup', release, true)
+  window.addEventListener('pointercancel', release, true)
+  // A drag that ends with the window unfocused (Alt+Tab) sends no pointerup.
+  window.addEventListener('blur', release)
 
   /**
    * One run in flight at a time. A request that arrives meanwhile only marks
@@ -234,7 +352,13 @@ export const useApp = create<AppState>((set, get) => {
     try {
       const svgOpen = outputOpen && settings.mode === 'svg'
       const withModel = (autoRender && outputOpen && settings.mode === '3d') || wantModel
-      const { result, model, svg } = await client.run(settings, overrides, false, withModel, svgOpen).done
+      // The coarse picture first (#118), unless a newer change already waits; `running` stays on until the real one.
+      const early = (r: ImageResult) => {
+        if (!again && !runTimer) set({ result: r })
+      }
+      // As fine as the Result pane shows it, and no finer (#118); the Mesh grid's size until a pane says.
+      viewDrawn = viewNeed || settings.resolution
+      const { result, model, svg } = await client.run(settings, overrides, false, withModel, svgOpen, early, viewDrawn).done
       set(model ? { result, model, modelStale: false } : { result, modelStale: true })
       if (svg) set({ svg })
       if (model) modelArrived()
@@ -290,12 +414,12 @@ export const useApp = create<AppState>((set, get) => {
   /** Re-decode a slot's file into the worker under a different side. The
    *  worker takes ownership of pixel buffers, so a side swap has to hand it
    *  fresh ones rather than shuffling what it already holds. */
-  async function reloadInto(side: Side, slot: ImageSlot): Promise<void> {
+  async function reloadInto(id: string, slot: ImageSlot): Promise<void> {
     const response = await fetch(slot.url)
     const bytes = new Uint8Array(await response.arrayBuffer())
     const decoded = await decodeImage(bytes, slot.name)
     URL.revokeObjectURL(decoded.url)
-    client.setImage(side, decoded.raw)
+    client.setImage(id, decoded.raw)
   }
 
   /** Only unsaved changes are worth a question; a fresh or just-saved project
@@ -321,12 +445,13 @@ export const useApp = create<AppState>((set, get) => {
 
   function clearImages(): void {
     const { images } = get()
-    for (const side of ['a', 'b'] as const) {
-      const slot = images[side]
-      if (slot) URL.revokeObjectURL(slot.url)
-      client.setImage(side, null)
+    if (images.a) URL.revokeObjectURL(images.a.url)
+    client.setImage('a', null)
+    for (const { id, slot } of images.added) {
+      URL.revokeObjectURL(slot.url)
+      client.setImage(id, null)
     }
-    set({ images: { a: null, b: null } })
+    set({ images: { a: null, added: [] } })
   }
 
   /** Load an opened .scproj into the app, or report why it couldn't be. */
@@ -339,26 +464,27 @@ export const useApp = create<AppState>((set, get) => {
     const fileName = opened.path.split(/[\\/]/).pop() ?? opened.path
     try {
       const project = parseProject(opened.text, fileName)
-      const slots: Record<Side, ImageSlot | null> = { a: null, b: null }
-      const raws: Partial<Record<Side, Awaited<ReturnType<typeof decodeImage>>['raw']>> = {}
-      for (const side of ['a', 'b'] as const) {
-        const img = project.images[side]
-        if (!img) continue
-        const { raw, url } = await decodeImage(img.bytes, img.name)
-        raws[side] = raw
-        slots[side] = { name: img.name, path: null, width: raw.width, height: raw.height, byteSize: img.bytes.byteLength, url }
-      }
+      // 'a' and every added image, by id (#74).
+      const loads = await Promise.all(
+        [{ ...project.images.a!, id: 'a' }, ...project.images.added].map(async (img) => {
+          const { raw, url } = await decodeImage(img.bytes, img.name)
+          return { id: img.id, raw, slot: { name: img.name, path: null, width: raw.width, height: raw.height, byteSize: img.bytes.byteLength, url } as ImageSlot }
+        }),
+      )
+      const [a, ...added] = loads
+      const b = added.find((x) => x.id === project.settings.added[0]?.id)
+      // Before setImage, which hands the pixels to the worker and leaves them empty here.
+      const settings = project.faceFromCanvas && b ? fromCanvasFace(project.settings, a.raw, b.raw) : project.settings
       clearImages()
-      client.setImage('a', raws.a ?? null)
-      client.setImage('b', raws.b ?? null)
-      const loaded = { images: slots, settings: project.settings, overrides: project.overrides }
+      for (const x of loads) client.setImage(x.id, x.raw)
+      const loaded = { images: { a: a.slot, added: added.map(({ id, slot }) => ({ id, slot })) }, settings, overrides: project.overrides }
       set({
         ...loaded,
         // A project just opened has nothing unsaved.
         clean: loaded,
         projectName: projectNameFrom(fileName),
         projectPath: opened.path,
-        selectedSide: slots.b ? 'b' : 'a',
+        selectedSide: added[0]?.id ?? 'a',
         autoColors: null,
         editing: null,
         status: null,
@@ -367,7 +493,7 @@ export const useApp = create<AppState>((set, get) => {
         path: opened.path,
         name: projectNameFrom(fileName),
         savedAt: Date.now(),
-        thumb: slots.a ? await thumbnail(slots.a.url) : undefined,
+        thumb: await thumbnail(a.slot.url),
       })
       void get().loadRecent()
       schedule(0)
@@ -376,7 +502,7 @@ export const useApp = create<AppState>((set, get) => {
     }
   }
 
-  const blank: AppState['clean'] = { images: { a: null, b: null }, settings: DEFAULT_SETTINGS, overrides: {} }
+  const blank: AppState['clean'] = { images: { a: null, added: [] }, settings: DEFAULT_SETTINGS, overrides: {} }
 
   return {
     projectName: 'untitled',
@@ -401,6 +527,7 @@ export const useApp = create<AppState>((set, get) => {
     modelView: 'iso',
     libraryOpen: false,
     rulers: localStorage.getItem(RULERS) === '1',
+    processing: savedProcessing,
     focusColor: null,
     focusEdge: null,
     selectedSide: 'a',
@@ -410,6 +537,8 @@ export const useApp = create<AppState>((set, get) => {
     question: null,
 
     ask(q) {
+      // One question at a time: a second (the close button twice) is cancelled, so the first still gets its answer (#93).
+      if (get().question) return Promise.resolve('cancel')
       return new Promise<string>((resolve) =>
         set({
           question: {
@@ -436,6 +565,11 @@ export const useApp = create<AppState>((set, get) => {
     },
 
     async importFromBytes(bytes, name, path) {
+      // A full project never has an image replaced (#74: a drop used to overwrite B, past undo).
+      if (get().images.a && get().images.added.length >= MAX_ADDED) {
+        set({ status: { kind: 'warning', text: `${name} wasn't added. A project holds ${MAX_ADDED + 1} images. Remove one to add another.` } })
+        return
+      }
       try {
         const { raw, url } = await decodeImage(bytes, name)
         const slot: ImageSlot = {
@@ -448,22 +582,23 @@ export const useApp = create<AppState>((set, get) => {
         }
 
         const state = get()
-        // First import is side A, the second becomes side B (design README, side A and side B).
-        const side: Side = state.images.a ? 'b' : 'a'
-        const previous = state.images[side]
-        if (previous) URL.revokeObjectURL(previous.url)
-        const shapedB = side === 'b' && state.settings.shape.kind !== 'image'
+        // First import is side A, the next are added on top, side B first (design README, side A and side B).
+        const side = state.images.a ? 'layer' : 'a'
+        const shapedB = side === 'layer' && state.settings.shape.kind !== 'image'
+        const id = side === 'a' ? 'a' : newLayerId([...state.settings.added.map((e) => e.id), ...state.images.added.map((x) => x.id)])
 
-        client.setImage(side, raw)
         // A fresh side A sets Max colors from the image (#68); opening a
         // project keeps its own, and a new B leaves the shared value alone.
-        const suggested = side === 'a' ? await client.suggestColors(state.settings).catch(() => null) : null
+        // It runs in a helper worker on a copy, alongside the first run
+        // (#118), and lands below once both images match.
+        const suggesting = side === 'a' ? suggestInParallel(raw, state.settings) : null
+        client.setImage(id, raw)
 
         set({
-          images: { ...state.images, [side]: slot },
+          images: side === 'a' ? { ...state.images, a: slot } : { ...state.images, added: [...state.images.added, { id, slot }] },
           // A saved project keeps its own name; a new one is named after A.
           projectName: side === 'a' && !state.projectPath ? projectNameFrom(name) : state.projectName,
-          selectedSide: side,
+          selectedSide: id,
           // A fresh palette invalidates the depth order, the removals and the
           // color overrides — all three are keyed by cluster id.
           // An added B is in the image preview only until the user places it
@@ -473,18 +608,43 @@ export const useApp = create<AppState>((set, get) => {
             side === 'a' || shapedB
               ? {
                   ...state.settings,
-                  ...(suggested !== null && { maxColors: suggested }),
                   removedColors: [],
                   depth: { ...state.settings.depth, order: [], bandLayers: [] },
-                  ...(shapedB && { secondary: { ...state.settings.secondary, placement: 'merge' as const, cleanup: DEFAULT_CLEANUP } }),
+                  ...(shapedB && { added: [...state.settings.added, { ...DEFAULT_ADDED, id, placement: 'merge' as const, cleanup: DEFAULT_CLEANUP }] }),
                 }
               : // A new B is not placed yet (#25), and starts at the default clean-up (#36).
-                { ...state.settings, secondary: { ...state.settings.secondary, placement: 'none', cleanup: DEFAULT_CLEANUP } },
+                { ...state.settings, added: [...state.settings.added, { ...DEFAULT_ADDED, id, placement: 'none', cleanup: DEFAULT_CLEANUP }] },
           overrides: side === 'a' || shapedB ? {} : state.overrides,
-          ...(side === 'a' && { autoColors: suggested }),
+          ...(side === 'a' && { autoColors: null }),
           status: null,
         })
         schedule(0)
+        // On a Shape's base a new layer starts placed (#52), so its colors count at once (#74).
+        if (shapedB) raiseColorsForLayers()
+        if (suggesting) {
+          const loaded = get()
+          // Only once the first picture is fully rendered do the colors change (user, #118).
+          const rendered = new Promise<void>((resolve) => {
+            const done = (s: AppState) => !s.running && !runTimer && s.result !== null
+            if (done(get())) return resolve()
+            const stop = useApp.subscribe((s) => {
+              if (!done(s)) return
+              stop()
+              resolve()
+            })
+          })
+          void Promise.all([suggesting, rendered]).then(([n]) => {
+            const now = get()
+            // Any edit since the load (a slider, a removal, another image) wins over the suggestion.
+            if (n === null || now.images.a !== slot || now.settings !== loaded.settings || now.overrides !== loaded.overrides) return
+            if (n === now.settings.maxColors) return set({ autoColors: n })
+            // Part of loading, not an undo step: the user didn't make it.
+            restoring = true
+            set({ settings: { ...now.settings, maxColors: n }, autoColors: n })
+            restoring = false
+            schedule(0)
+          })
+        }
       } catch (err) {
         set({
           status: { kind: 'danger', text: err instanceof Error ? err.message : String(err) },
@@ -494,75 +654,106 @@ export const useApp = create<AppState>((set, get) => {
 
     removeImage(side) {
       const state = get()
-      const slot = state.images[side]
+      if (side !== 'a') return get().removeLayer(layerOf(state.settings, side)?.id ?? '')
+      const slot = state.images.a
       if (!slot) return
       URL.revokeObjectURL(slot.url)
-      client.setImage(side, null)
+      client.setImage('a', null)
       // Its settings would describe an image that is gone, or moved to A.
       set({ editing: null })
 
-      if (side === 'a') {
-        // Dropping A promotes B rather than leaving an empty primary.
-        const b = state.images.b
-        if (b) {
-          // B becomes the base, with its own clean-up.
-          const s = get().settings
-          set({
-            images: { a: b, b: null },
-            selectedSide: 'a',
-            settings: { ...s, ...s.secondary.cleanup, secondary: { ...s.secondary, cleanup: DEFAULT_CLEANUP } },
-          })
-          void reloadInto('a', b).then(() => {
-            client.setImage('b', null)
-            schedule(0)
-          })
-        } else {
-          set({ images: { a: null, b: null }, result: null, model: null, modelStale: false })
-        }
-      } else {
+      // Dropping A promotes the first layer (B) rather than leaving an empty primary.
+      const s = get().settings
+      const first = s.added[0]
+      const b = layerSlot(state.images, first?.id)
+      if (first && b) {
+        // B becomes the base, with its own clean-up.
         set({
-          images: { ...state.images, b: null },
+          images: { a: b, added: state.images.added.filter((x) => x.id !== first.id) },
           selectedSide: 'a',
+          settings: { ...s, ...first.cleanup, added: s.added.slice(1) },
         })
-        schedule(0)
+        void reloadInto('a', b).then(() => {
+          client.setImage(first.id, null)
+          schedule(0)
+        })
+      } else {
+        set({ images: { a: null, added: [] }, result: null, model: null, modelStale: false })
       }
     },
 
+    removeLayer(id) {
+      const state = get()
+      const slot = layerSlot(state.images, id)
+      if (!slot) return
+      URL.revokeObjectURL(slot.url)
+      client.setImage(id, null)
+      // Its settings entry goes with it (#74).
+      const s = get().settings
+      set({
+        editing: null,
+        images: { ...state.images, added: state.images.added.filter((x) => x.id !== id) },
+        selectedSide: 'a',
+        settings: { ...s, added: s.added.filter((e) => e.id !== id) },
+      })
+      schedule(0)
+    },
+
     swapSides() {
+      const first = get().settings.added[0]
+      if (first) get().makePrimary(first.id)
+    },
+
+    makePrimary(id) {
       const { images } = get()
-      if (!images.a || !images.b) return
+      const b = layerSlot(images, id)
+      if (!images.a || !b) return
       const a = images.a
-      const b = images.b
+      const s = get().settings
+      const i = s.added.findIndex((e) => e.id === id)
+      const sb = s.added[i]
       // The panel follows the image it was editing to its new side.
       const editing = get().editing
       // Each image keeps its clean-up across the swap.
-      const s = get().settings
       set({
-        images: { a: b, b: a },
-        editing: editing && (editing === 'a' ? 'b' : 'a'),
+        images: { a: b, added: images.added.map((x) => (x.id === id ? { id, slot: a } : x)) },
+        editing: editing === 'a' ? id : editing === id ? 'a' : editing,
         // Under a Shape each keeps its placement too (#52).
         settings:
           s.shape.kind === 'image'
-            ? { ...s, ...s.secondary.cleanup, secondary: { ...s.secondary, cleanup: cleanupOf(s, 'a') } }
+            ? { ...s, ...sb.cleanup, added: withAdded(s, i, { cleanup: cleanupOf(s, 'a') }) }
             : {
                 ...s,
-                ...s.secondary.cleanup,
-                shape: { ...s.shape, transform: s.secondary.transform },
-                secondary: { ...s.secondary, cleanup: cleanupOf(s, 'a'), transform: s.shape.transform },
+                ...sb.cleanup,
+                shape: { ...s.shape, transform: sb.transform },
+                added: withAdded(s, i, { cleanup: cleanupOf(s, 'a'), transform: s.shape.transform }),
               },
       })
       void (async () => {
         await reloadInto('a', b)
-        await reloadInto('b', a)
+        await reloadInto(id, a)
         schedule(0)
       })()
+    },
+
+    moveLayer(id, toIndex) {
+      const s = get().settings
+      const from = s.added.findIndex((e) => e.id === id)
+      if (from < 0 || toIndex < 0 || toIndex >= s.added.length || from === toIndex) return
+      // Only the order changes: the images stay keyed by id, so this is an ordinary undo step.
+      const added = [...s.added]
+      added.splice(toIndex, 0, ...added.splice(from, 1))
+      set({ settings: { ...s, added } })
+      schedule(0)
     },
 
     selectSide(side) {
       set({ selectedSide: side })
     },
-    editImage(side) {
-      if (get().images[side]) set({ editing: side, selectedSide: side })
+    editImage(key) {
+      const s = get().settings
+      const k = key === 'a' ? 'a' : layerOf(s, key)?.id
+      if (k && slotOf(get().images, s, k)) set({ editing: k, selectedSide: k })
     },
     stopEditing() {
       set({ editing: null })
@@ -570,7 +761,17 @@ export const useApp = create<AppState>((set, get) => {
 
     patchSettings(patch) {
       const current = get().settings
+      // The value already set (the active segment clicked again) is no change:
+      // no run, no undo step, nothing unsaved (#96). Groups compare one level down.
+      const same = (a: unknown, b: unknown) =>
+        a === b ||
+        (typeof a === 'object' && typeof b === 'object' && a !== null && b !== null && !Array.isArray(a) &&
+          Object.keys(a).length === Object.keys(b).length &&
+          Object.entries(a).every(([k, v]) => v === (b as Record<string, unknown>)[k]))
+      if (Object.entries(patch).every(([k, v]) => same(v, current[k as keyof Settings]))) return
       const next = { ...current, ...patch }
+      // What each added image's clean-up gives the palette, by id: the layer order chooses nothing (#74).
+      const choosing = (s: Settings) => JSON.stringify(s.added.map(({ id, cleanup: c }) => [id, c.contrast, c.noise, c.noise > 0 && c.noiseMethod, c.sharpen, c.regions]).sort())
 
       // Removals and color overrides are keyed by cluster id. Re-running the
       // reduction at a different k or merge distance renumbers the clusters,
@@ -581,12 +782,9 @@ export const useApp = create<AppState>((set, get) => {
         (patch.regions !== undefined && patch.regions !== current.regions) ||
         (patch.contrast !== undefined && patch.contrast !== current.contrast) ||
         (patch.noise !== undefined && patch.noise !== current.noise) ||
+        (patch.noiseMethod !== undefined && patch.noiseMethod !== current.noiseMethod && next.noise > 0) ||
         (patch.sharpen !== undefined && patch.sharpen !== current.sharpen) ||
-        (patch.secondary !== undefined &&
-          (patch.secondary.cleanup.contrast !== current.secondary.cleanup.contrast ||
-            patch.secondary.cleanup.noise !== current.secondary.cleanup.noise ||
-            patch.secondary.cleanup.sharpen !== current.secondary.cleanup.sharpen ||
-            patch.secondary.cleanup.regions !== current.secondary.cleanup.regions))
+        (patch.added !== undefined && choosing(next) !== choosing(current))
       ) {
         next.removedColors = []
         next.depth = { ...next.depth, order: [], bandLayers: [] }
@@ -623,25 +821,27 @@ export const useApp = create<AppState>((set, get) => {
 
     patchCleanup(side, patch) {
       const s = get().settings
-      if (side === 'a') get().patchSettings(patch)
-      else get().patchSettings({ secondary: { ...s.secondary, cleanup: { ...s.secondary.cleanup, ...patch } } })
+      // Background only changes what every key clears (#145): the image's keys go with it, to be picked again.
+      if (patch.backgroundOnly !== undefined && patch.backgroundOnly !== cleanupOf(s, side).backgroundOnly) patch = { ...patch, transparent: [] }
+      if (side === 'a') return get().patchSettings(patch)
+      const e = layerOf(s, side)
+      if (e) get().patchSettings({ added: withAdded(s, s.added.indexOf(e), { cleanup: { ...e.cleanup, ...patch } }) })
     },
 
     makeTransparent(index) {
-      const { settings, result, images } = get()
+      const { settings, result } = get()
       if ((result?.palette.filter((p) => !p.base).length ?? 0) <= 1) return
       const entry = result?.palette.find((p) => p.index === index)
       // A Shape's base is not in the image, so it cannot be cleared (#52).
       if (!entry || entry.base) return
       // Every cluster printing as this row's hex (#56).
       const centers = [...new Set((entry.members ?? [entry.index]).map((c) => result!.printed[c]).map((rgb) => toHex(rgb.r, rgb.g, rgb.b)))]
-      // Clear in A and in a merged B: the color as it shows on the face (#38).
+      // Clear in A and in every merged image: the color as it shows on the face (#38).
       const add = (list: string[]) => [...list, ...centers.filter((c) => !list.includes(c))]
-      const bToo = images.b !== null && result?.placement === 'merge'
-      const cleanup = settings.secondary.cleanup
+      const merged = (e: AddedImage) => result?.placements[e.id] === 'merge'
       get().patchSettings({
         transparent: add(settings.transparent),
-        secondary: bToo ? { ...settings.secondary, cleanup: { ...cleanup, transparent: add(cleanup.transparent) } } : settings.secondary,
+        added: mapAdded(settings, (e) => (merged(e) ? { ...e, cleanup: { ...e.cleanup, transparent: add(e.cleanup.transparent) } } : e)),
       })
     },
 
@@ -656,29 +856,32 @@ export const useApp = create<AppState>((set, get) => {
       const s = get().settings
       get().patchSettings({
         transparent: s.transparent.filter((h) => h !== hex),
-        secondary: { ...s.secondary, cleanup: { ...s.secondary.cleanup, transparent: s.secondary.cleanup.transparent.filter((h) => h !== hex) } },
+        added: mapAdded(s, (e) => (e.cleanup.transparent.includes(hex) ? { ...e, cleanup: { ...e.cleanup, transparent: e.cleanup.transparent.filter((h) => h !== hex) } } : e)),
       })
     },
 
-    setPlacement(placement) {
+    setPlacement(placement, id = get().settings.added[0]?.id) {
       const s = get().settings
-      const secondary = { ...s.secondary, placement }
+      const i = s.added.findIndex((e) => e.id === id)
+      // One back face (#74): an image placed there moves the one already on it to the front.
+      const added = i < 0 ? s.added : mapAdded(s, (e) => (e.id === id ? { ...e, placement } : placement === 'back' && e.placement === 'back' ? { ...e, placement: 'merge' } : e))
       // Placing B, or taking it off the model, adds or drops its colors from
       // the palette and renumbers the clusters: removals and overrides go.
-      if ((placement === 'none') !== (s.secondary.placement === 'none')) {
+      if ((placement === 'none') !== ((i < 0 ? addedOf(s) : s.added[i]).placement === 'none')) {
         set({
-          settings: { ...s, secondary, removedColors: [], depth: { ...s.depth, order: [], bandLayers: [] } },
+          settings: { ...s, added, removedColors: [], depth: { ...s.depth, order: [], bandLayers: [] } },
           overrides: {},
         })
+        if (placement !== 'none') raiseColorsForLayers()
       } else {
-        set({ settings: { ...s, secondary } })
+        set({ settings: { ...s, added } })
       }
       schedule()
     },
 
-    setMirror(mirror) {
+    setMirror(mirror, id = get().settings.added[0]?.id) {
       const s = get().settings
-      set({ settings: { ...s, secondary: { ...s.secondary, mirror } } })
+      set({ settings: { ...s, added: withAdded(s, s.added.findIndex((e) => e.id === id), { mirror }) } })
       schedule()
     },
 
@@ -741,13 +944,13 @@ export const useApp = create<AppState>((set, get) => {
 
     restoreColors() {
       const s = get().settings
-      if (s.removedColors.length === 0 && s.transparent.length === 0 && s.secondary.cleanup.transparent.length === 0) return
+      if (s.removedColors.length === 0 && s.transparent.length === 0 && s.added.every((e) => e.cleanup.transparent.length === 0)) return
       // Removed and transparent colors alike (#38).
       get().patchSettings({
         removedColors: [],
         depth: { ...s.depth, order: [], bandLayers: [] },
         transparent: [],
-        secondary: { ...s.secondary, cleanup: { ...s.secondary.cleanup, transparent: [] } },
+        added: mapAdded(s, (e) => (e.cleanup.transparent.length ? { ...e, cleanup: { ...e.cleanup, transparent: [] } } : e)),
       })
     },
 
@@ -829,6 +1032,18 @@ export const useApp = create<AppState>((set, get) => {
       localStorage.setItem(RULERS, on ? '1' : '0')
       set({ rulers: on })
     },
+    setProcessing(p) {
+      localStorage.setItem(PROCESSING, p)
+      set({ processing: p })
+      client.setPool(POOL_FOR[p])
+    },
+    showViewAt(px) {
+      viewNeed = Math.max(VIEW_STEP, Math.ceil(px / VIEW_STEP) * VIEW_STEP)
+      // Bigger than the shown picture was drawn for, and the art has the detail: draw it again, finer.
+      const { images, result } = get()
+      const art = Math.min(2560, Math.max(images.a?.width ?? 0, images.a?.height ?? 0, ...images.added.flatMap(({ slot }) => [slot.width, slot.height])))
+      if (result && viewNeed > viewDrawn && viewDrawn < art) schedule(0)
+    },
     setGuides(guides) {
       set({ settings: { ...get().settings, guides } })
     },
@@ -858,7 +1073,7 @@ export const useApp = create<AppState>((set, get) => {
     async newProject() {
       if (!(await confirmDiscard())) return
       clearImages()
-      const empty = { images: { a: null, b: null }, settings: DEFAULT_SETTINGS, overrides: {} }
+      const empty = { images: { a: null, added: [] }, settings: DEFAULT_SETTINGS, overrides: {} }
       set({
         ...empty,
         clean: empty,
@@ -894,7 +1109,8 @@ export const useApp = create<AppState>((set, get) => {
           overrides,
           images: {
             a: { name: images.a.name, bytes: await bytesOf(images.a) },
-            b: images.b ? { name: images.b.name, bytes: await bytesOf(images.b) } : null,
+            // In layer order, so an older 2a app pairs them by position.
+            added: await Promise.all(settings.added.flatMap((e) => images.added.filter((x) => x.id === e.id)).map(async ({ id, slot }) => ({ id, name: slot.name, bytes: await bytesOf(slot) }))),
           },
         })
         const saved = await window.stratumchroma.saveProject({
@@ -1007,7 +1223,7 @@ export function isDirty(s: Pick<AppState, 'images' | 'settings' | 'overrides' | 
 /** Derived: is depth vetoed by the back-face rule right now? The last result
  *  knows best, since a detected reverse moves B to the back on its own. */
 export function useDepthBlocked(): boolean {
-  return useApp((s) => s.result?.depthBlocked ?? depthIsBlocked(s.settings, s.images.b !== null))
+  return useApp((s) => s.result?.depthBlocked ?? depthIsBlocked(s.settings, s.images.added.length > 0))
 }
 
 // The main process asks before closing only while there are unsaved changes (#70).

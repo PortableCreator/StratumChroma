@@ -96,6 +96,8 @@ export function resample(src: RawImage, grid: Grid): Uint8ClampedArray {
  */
 /** How deep into the opaque area, from the outline, edge pixels are re-coloured. */
 const RIM_PX = 2
+/** Below this short side the canvas edge is not an outline to bleed (#104). */
+export const CANVAS_RIM_MIN_PX = 32
 
 const bled = new WeakMap<RawImage, RawImage>()
 
@@ -119,11 +121,14 @@ export function bleedEdges(src: RawImage, rings = 4): RawImage {
   // outermost pixels become the model's side walls. RIM_PX source pixels are
   // far below printable width. A real outline stroke is wider than that, so
   // its rim just copies the stroke. The canvas edge counts as outline: an
-  // image that runs to the edge of its canvas has its outline there.
+  // image that runs to the edge of its canvas has its outline there. Not on a
+  // tiny image (#104): there the rim is much of the art, and its averaged
+  // colors (blue by white made light blues) took palette slots of their own.
+  const canvasRim = Math.min(w, h) >= CANVAS_RIM_MIN_PX
   const solid = new Uint8Array(w * h)
   let pending: number[] = []
   const clear = (x: number, y: number) =>
-    x < 0 || y < 0 || x >= w || y >= h || data[(y * w + x) * 4 + 3] < 255
+    x < 0 || y < 0 || x >= w || y >= h ? canvasRim : data[(y * w + x) * 4 + 3] < 255
   const nearOutline = (x: number, y: number) => {
     for (let d = 1; d <= RIM_PX; d++) {
       if (clear(x - d, y) || clear(x + d, y) || clear(x, y - d) || clear(x, y + d)) return true

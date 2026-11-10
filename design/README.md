@@ -28,6 +28,7 @@ Two images, two colors, used everywhere they appear:
 - `side-a` (orange) is the primary image and the front face. It is also the primary-action color, because Export acts on side A's project.
 - `side-b` (blue) is the secondary image, whether merged onto the front or mirrored onto the back.
 - Mark each image with a letter badge, "A" or "B", on `side-a-soft` / `side-b-soft`. Never identify a side by color alone.
+- **More layers (#74).** Images added after B are C, D, … in layer order, up to H. Their badge is neutral (`sp-badge--n`: `bg-300` with a `line-strong` edge), and their controls use the `side-b` tint like B's: every added image is a secondary one. A row, its Image settings and its placement box name the image by its letter.
 - The user's extracted palette is data, never tokens. Never tint UI with a swatch color.
 
 ## Depth rule: single side only

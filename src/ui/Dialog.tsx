@@ -15,7 +15,15 @@ export function Dialog() {
     const back = document.activeElement as HTMLElement | null
     const buttons = box.current?.querySelectorAll('button')
     buttons?.[buttons.length - 1]?.focus()
-    return () => back?.focus?.()
+    // Focus that reaches the app behind (#93) comes back, or Esc, Tab and the shortcuts would act there.
+    const keep = (e: FocusEvent) => {
+      if (box.current && !box.current.contains(e.target as Node)) buttons?.[buttons.length - 1]?.focus()
+    }
+    document.addEventListener('focusin', keep)
+    return () => {
+      document.removeEventListener('focusin', keep)
+      back?.focus?.()
+    }
   }, [q])
 
   if (!q) return null
@@ -38,7 +46,8 @@ export function Dialog() {
   }
 
   return (
-    <div className="sp-dialog-scrim" onKeyDown={onKey}>
+    // A press anywhere but a button would move focus to the page (#93): keep it on the dialog's button.
+    <div className="sp-dialog-scrim" onKeyDown={onKey} onMouseDown={(e) => e.preventDefault()}>
       <div ref={box} className="sp-dialog" role="alertdialog" aria-modal="true" aria-labelledby="sp-dialog-title" aria-describedby="sp-dialog-body">
         <div className="sp-dialog-title" id="sp-dialog-title">
           {q.title}

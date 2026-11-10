@@ -8,35 +8,45 @@
 import { writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { runPipeline, type ImageResult, type PipelineResult, buildModel, isIdentity, runImageStage, suggestColors } from '../src/core/pipeline'
+import { runPipeline, type ImageResult, type PipelineResult, buildModel, isIdentity, placedFrom, runImageStage, suggestColors } from '../src/core/pipeline'
 import { buildPackage } from '../src/core/threemf'
 import { writeBinaryStl } from '../src/core/stl'
 import { buildFlatBodies, weld } from '../src/core/mesh'
 import { makeZip } from '../electron/zip'
-import { mirrorRgba, placeImage } from '../src/core/compose'
+import { bleedEdges, fittedSize, mirrorRgba, placeImage } from '../src/core/compose'
 import { shapeAreaMm2, shapeMask } from '../src/core/shapes'
-import { buildProject, parseProject } from '../src/core/project'
+import { buildProject, fromCanvasFace, parseProject } from '../src/core/project'
 import { svgDocument, traceSvg } from '../src/core/svg'
 import { labToRgb, lightness, rgbToLab, snapHex, toHex } from '../src/core/color'
 import { keyedClusters } from '../src/core/transparent'
 import { cellAt, edgeCells, loupeAt, pickOriginal, pickResult, rowOf } from '../src/core/pick'
 import { boxLines, snapAngle, snapBox } from '../src/core/snap'
-import { sharpen } from '../src/core/sharpen'
+import { sharpen, sharpenCached } from '../src/core/sharpen'
+import { KEPT_PER_IMAGE, recent } from '../src/core/cache'
 import { flattenRegions } from '../src/core/regions'
+import { denoise } from '../src/core/denoise'
+import { stitch, stripsOf } from '../src/core/strips'
 import { quantize } from '../src/core/quantize'
+import { despeckle } from '../src/core/despeckle'
 import { straightenLabels } from '../src/core/straighten'
 import * as opencv from '@techstark/opencv-js'
 import { loadCv } from '../src/core/cv'
 import {
+  DEFAULT_ADDED,
   DEFAULT_CLEANUP,
   DEFAULT_SETTINGS,
   IDENTITY_TRANSFORM,
+  addedOf,
+  type AddedImage,
   type RawImage,
   type RGB,
   type Settings,
   type ShapeKind,
   type ShapeSettings,
   type Transform,
+  cleanupOf,
+  dropIndex,
+  letterOfId,
 } from '../src/core/types'
 
 // Noise reduction and Flatten shading's edges run on OpenCV.
@@ -656,7 +666,7 @@ const flipSettings: Settings = {
   // Four quadrants and the heart: at 4 colors the heart merging into orange
   // (also the back fill) was the better palette, and the heart vanished.
   maxColors: 6,
-  secondary: { ...DEFAULT_SETTINGS.secondary, placement: 'back', mirror: 'none' },
+  added: [{ ...DEFAULT_ADDED, placement: 'back', mirror: 'none' }],
 }
 const flip = runPipeline({ a: makeHoledImage(), b: makeSparseImage(), settings: flipSettings })
 const holesA = (m: Uint8Array) => {
@@ -720,7 +730,7 @@ check(
     const merged = runPipeline({
       a: makeHoledImage(),
       b: makeImage(),
-      settings: { ...settings, secondary: { ...DEFAULT_SETTINGS.secondary, placement: 'merge', mirror: 'none' } },
+      settings: { ...settings, added: [{ ...DEFAULT_ADDED, placement: 'merge', mirror: 'none' }] },
     })
     // The merged result must keep A's hole count, not be filled in by B.
     return holesA(merged.faceA.index).length === holesA(holed.faceA.index).length
@@ -751,7 +761,7 @@ const dual = runPipeline({
   b: makeImage(),
   settings: {
     ...settings,
-    secondary: { ...DEFAULT_SETTINGS.secondary, placement: 'back', mirror: 'horizontal' },
+    added: [{ ...DEFAULT_ADDED, placement: 'back', mirror: 'horizontal' }],
   },
 })
 check('second face built', dual.faceB !== null)
@@ -946,11 +956,11 @@ check('contain letterboxes A, and the bars show the base', contain.faceA.index[c
 const cover = runPipeline({ a: makeImage(), b: null, settings: { ...shapeSettings, shape: shapeAt({ kind: 'tag', fit: 'cover' }) } })
 check('cover crops A to fill the shape', ![255, baseOf(cover)].includes(cover.faceA.index[(cover.faceA.height / 2) * cover.faceA.width - 3]))
 // B on a Shape: merged and moved, on the back face around a logo, and with a color made transparent.
-const onShape = (secondary: Partial<Settings['secondary']>, extra: Partial<Settings> = {}) =>
+const onShape = (entry: Partial<AddedImage>, extra: Partial<Settings> = {}) =>
   runPipeline({
     a: makeImage(),
     b: makeSparseImage(),
-    settings: { ...shapeSettings, maxColors: 6, shape: shapeAt({ kind: 'rounded-rect' }), ...extra, secondary: { ...DEFAULT_SETTINGS.secondary, placement: 'merge', ...secondary } },
+    settings: { ...shapeSettings, maxColors: 6, shape: shapeAt({ kind: 'rounded-rect' }), ...extra, added: [{ ...DEFAULT_ADDED, placement: 'merge', ...entry }] },
   })
 const shapedMerged = onShape({})
 {
@@ -994,7 +1004,7 @@ const shapedMerged = onShape({})
   const ell = (x: number, y: number) => (x >= 10 && x < 30 && y >= 10 && y < 54) || (x >= 10 && x < 50 && y >= 40 && y < 54)
   const flipA = px((x, y) => (ell(x, y) ? [200, 30, 30, 255] : [0, 0, 0, 0]))
   const flipB = px((x, y) => (ell(63 - x, y) ? [30, 30, 200, 255] : [0, 0, 0, 0]))
-  const flip = runPipeline({ a: flipA, b: flipB, settings: sq({ secondary: { ...DEFAULT_SETTINGS.secondary, placement: 'merge' } }, moved(10)) })
+  const flip = runPipeline({ a: flipA, b: flipB, settings: sq({ added: [{ ...DEFAULT_ADDED, placement: 'merge' }] }, moved(10)) })
   const red = flip.palette.find((p) => p.rgb.r > 150 && p.rgb.b < 100)?.index
   const blue = flip.palette.find((p) => p.rgb.b > 150 && p.rgb.r < 100)?.index
   let both = 0
@@ -1015,6 +1025,19 @@ const shapedMerged = onShape({})
   const onClear = lineCells([0, 0, 0, 0])
   const onWhite = lineCells([255, 255, 255, 255])
   check('Minimum line width thickens a line onto the base', onClear === onWhite, `${onClear} vs ${onWhite} cells`)
+  // ...in the Result pane too, which is drawn at the image's resolution, not the Mesh grid's (#89).
+  {
+    const W = 256
+    const data = new Uint8ClampedArray(W * W * 4)
+    for (let y = 16; y < W - 16; y++) data.set([0, 0, 0, 255, 0, 0, 0, 255], (y * W + 128) * 4) // a 2 px line on transparency
+    const r = runPipeline({ a: { width: W, height: W, data }, b: null, settings: { ...sq({ lineWidth: 1, maxColors: 2 }), resolution: 128, size: { ...shapeSettings.size, widthMm: 40 } } })
+    const meshShare = r.faceA.index.filter((v) => r.palette.find((p) => p.index === v)?.rgb.r === 0).length / r.faceA.index.length
+    let dark = 0
+    for (let i = 0; i < r.view.a.length; i += 4) if (r.view.a[i + 3] > 0 && r.view.a[i] < 80) dark++
+    const viewShare = dark / (r.view.width * r.view.height)
+    // Each rounds 1 mm to its own whole cells (0.31 mm on the mesh, 0.16 mm in the view); unthickened the view had a third.
+    check('the view shows a line thickened onto the base as the mesh has it', r.view.width > r.faceA.width && Math.abs(viewShare - meshShare) < meshShare * 0.5,`${(meshShare * 100).toFixed(2)}% of the mesh, ${(viewShare * 100).toFixed(2)}% of the view`)
+  }
   // Moving A off the base never switches the base's id.
   const half = px((x) => (x < 32 ? [250, 250, 250, 255] : [200, 30, 30, 255]))
   const ids = (xMm: number) => {
@@ -1029,13 +1052,13 @@ console.log('\n--- placing an added image ---')
 const placeFlip = (
   transform: Transform,
   b = makeSparseImage(),
-  extra: Partial<Settings['secondary']> = {},
+  extra: Partial<AddedImage> = {},
   a = makeHoledImage(),
 ) =>
   runPipeline({
     a,
     b,
-    settings: { ...flipSettings, secondary: { ...flipSettings.secondary, transform, ...extra } },
+    settings: { ...flipSettings, added: [{ ...addedOf(flipSettings), transform, ...extra }] },
   })
 const centroid = (rgba: Uint8ClampedArray, w: number) => {
   let sx = 0
@@ -1125,7 +1148,7 @@ check(
   const opaque = runPipeline({
     a: makeImage(),
     b: makeSolid(),
-    settings: { ...settings, secondary: { ...DEFAULT_SETTINGS.secondary, placement: 'merge' } },
+    settings: { ...settings, added: [{ ...DEFAULT_ADDED, placement: 'merge' }] },
   })
   check('a fully opaque image has no outline of its own, so stays Merge', !opaque.bReverse && opaque.placement === 'merge')
   // Opaque B on the back of an opaque A of the same aspect: outlines match,
@@ -1133,7 +1156,7 @@ check(
   const opaqueBack = runPipeline({
     a: makeSolid(),
     b: makeSolid(),
-    settings: { ...settings, secondary: { ...DEFAULT_SETTINGS.secondary, placement: 'back', mirror: 'none' } },
+    settings: { ...settings, added: [{ ...DEFAULT_ADDED, placement: 'back', mirror: 'none' }] },
   })
   check('no transparency, no lock, even on the back face', !opaqueBack.bReverse)
 }
@@ -1157,6 +1180,19 @@ console.log("\n--- the image view keeps the artwork's resolution ---")
   const r = runPipeline({ a: { width: w, height: w, data }, b: null, settings: { ...settings, maxColors: 5, detail: 100 } })
   check('mesh stays on the grid', r.faceA.width === 64, `${r.faceA.width} px`)
   check('view is at the source resolution', r.view.width === 256 && r.view.height === 256, `${r.view.width} px`)
+  // The coarse result first (#118): the mesh pass's picture, the same palette, its own buffers.
+  {
+    const input = { a: { width: w, height: w, data }, b: null, settings: { ...settings, maxColors: 5, detail: 100 } }
+    const early: ImageResult[] = []
+    const final = runImageStage(input, (e) => early.push(e))
+    const e = early[0]
+    const hexes = (x: ImageResult) => x.palette.map((p) => `${p.index}${p.hex}${p.coverage}`).join()
+    check('an early result comes first at the Mesh grid, with the final palette', early.length === 1 && e.view.width === 64 && final.view.width === 256 && hexes(e) === hexes(final) && e.clusterCount === final.clusterCount, `${early.length} early, ${e?.view.width} px`)
+    check('the early result shares no buffer the worker transfers', e.view.a !== final.view.a && e.view.sourceA !== final.view.sourceA && e.faceA.preview !== final.faceA.preview)
+    const small: ImageResult[] = []
+    runImageStage({ ...input, a: makeImage() }, (x) => small.push(x))
+    check('no early result when there is no view pass', small.length === 0)
+  }
   const hexes = new Set(r.palette.map((p) => p.hex.toLowerCase()))
   let foreign = 0
   for (let i = 0; i < r.view.a.length; i += 4) {
@@ -1209,20 +1245,20 @@ console.log('\n--- an export matte on the edge is not artwork ---')
 console.log('\n--- project files ---')
 {
   const a = { name: 'front.png', bytes: Uint8Array.from({ length: 70000 }, (_, i) => (i * 31) & 255) }
-  const b = { name: 'back.png', bytes: Uint8Array.from([1, 2, 3, 250]) }
+  const b = { id: 'L1', name: 'back.png', bytes: Uint8Array.from([1, 2, 3, 250]) }
   const saved: Settings = {
     ...DEFAULT_SETTINGS,
     maxColors: 5,
     shape: { ...DEFAULT_SETTINGS.shape, kind: 'tag', hole: { ...DEFAULT_SETTINGS.shape.hole, enabled: true } },
-    secondary: { ...DEFAULT_SETTINGS.secondary, transform: { xMm: 3, yMm: -2, scale: 1.5, rotationDeg: 30 } },
+    added: [{ ...DEFAULT_ADDED, id: 'L1', transform: { xMm: 3, yMm: -2, scale: 1.5, rotationDeg: 30 } }],
   }
-  const text = buildProject({ name: 'tag', settings: saved, overrides: { 2: '#123456' }, images: { a, b } })
+  const text = buildProject({ name: 'tag', settings: saved, overrides: { 2: '#123456' }, images: { a, added: [b] } })
   const back = parseProject(text, 'tag.scproj')
   check('round trip keeps the settings', JSON.stringify(back.settings) === JSON.stringify(saved))
   check(
     'round trip keeps both images byte for byte',
     back.images.a!.bytes.every((v, i) => v === a.bytes[i]) && back.images.a!.bytes.length === a.bytes.length &&
-      back.images.b!.bytes.every((v, i) => v === b.bytes[i]),
+      back.images.added.length === 1 && back.images.added[0].bytes.every((v, i) => v === b.bytes[i]) && back.images.added[0].bytes.length === b.bytes.length,
     `${a.bytes.length} + ${b.bytes.length} bytes`,
   )
   check('round trip keeps overrides and name', back.overrides[2] === '#123456' && back.name === 'tag')
@@ -1242,15 +1278,15 @@ console.log('\n--- project files ---')
   // An older file that predates shapes and the transform still opens.
   const old = JSON.parse(text)
   delete old.settings.shape
-  delete old.settings.secondary.transform
-  old.settings.secondary.mirror = 'vertical'
+  delete old.settings.added[0].transform
+  old.settings.added[0].mirror = 'vertical'
   old.overrides = { 1: 'red', 2: '#abcdef' }
   const upgraded = parseProject(JSON.stringify(old), 'old.scproj')
   check(
     'an older file gets the defaults it lacks, and keeps the rest',
     JSON.stringify(upgraded.settings.shape) === JSON.stringify(DEFAULT_SETTINGS.shape) &&
-      JSON.stringify(upgraded.settings.secondary.transform) === JSON.stringify(DEFAULT_SETTINGS.secondary.transform) &&
-      upgraded.settings.secondary.mirror === 'vertical' &&
+      JSON.stringify(upgraded.settings.added[0].transform) === JSON.stringify(DEFAULT_ADDED.transform) &&
+      upgraded.settings.added[0].mirror === 'vertical' &&
       upgraded.settings.maxColors === 5,
   )
   check('malformed overrides are dropped', upgraded.overrides[1] === undefined && upgraded.overrides[2] === '#abcdef')
@@ -1275,6 +1311,102 @@ console.log('\n--- project files ---')
   const g = parseProject(JSON.stringify(guided), 'g.scproj').settings.guides
   check('ruler guides open, junk dropped', JSON.stringify(g) === JSON.stringify({ xs: [20], ys: [-12.5] }))
   check('an older file has no guides', upgraded.settings.guides.xs.length === 0 && upgraded.settings.guides.ys.length === 0)
+
+  // A hand-edited file (#91): each bad value comes back as its default.
+  const reopen = (edit: (s: any) => void) => {
+    const doc = JSON.parse(text)
+    edit(doc.settings)
+    return parseProject(JSON.stringify(doc), 'bad.scproj').settings
+  }
+  const d = DEFAULT_SETTINGS
+  const bad: [string, (s: any) => void, (s: Settings) => boolean][] = [
+    ['transparent: null', (s) => (s.transparent = null), (s) => Array.isArray(s.transparent) && s.transparent.length === 0],
+    ['B\'s transparent: 7', (s) => (s.added[0].cleanup.transparent = 7), (s) => Array.isArray(s.added[0].cleanup.transparent) && s.added[0].cleanup.transparent.length === 0],
+    ['depth.order: "abc"', (s) => (s.depth.order = 'abc'), (s) => Array.isArray(s.depth.order) && s.depth.order.length === 0],
+    ['removedColors: null', (s) => (s.removedColors = null), (s) => Array.isArray(s.removedColors)],
+    ['size.slabMm: "thick"', (s) => (s.size.slabMm = 'thick'), (s) => s.size.slabMm === d.size.slabMm],
+    ['resolution: 1e12', (s) => (s.resolution = 1e12), (s) => s.resolution === d.resolution],
+    ['placement: "sideways"', (s) => (s.added[0].placement = 'sideways'), (s) => s.added[0].placement === DEFAULT_ADDED.placement],
+    ['shape.kind: "blob"', (s) => (s.shape.kind = 'blob'), (s) => s.shape.kind === d.shape.kind],
+    ['hole.edge: 3', (s) => (s.shape.hole.edge = 3), (s) => s.shape.hole.edge === d.shape.hole.edge],
+    ['transform: null', (s) => (s.added[0].transform = null), (s) => isIdentity(s.added[0].transform)],
+    ['scale: -1', (s) => (s.shape.transform.scale = -1), (s) => s.shape.transform.scale === 1],
+    ['cleanup: []', (s) => (s.added[0].cleanup = []), (s) => JSON.stringify(s.added[0].cleanup) === JSON.stringify(DEFAULT_CLEANUP)],
+    // The image keeps the id it names (#74).
+    ['added: "x"', (s) => (s.added = 'x'), (s) => s.added.length === 1 && JSON.stringify(s.added[0]) === JSON.stringify({ ...DEFAULT_ADDED, id: 'L1' })],
+    ['added: [null]', (s) => (s.added = [null]), (s) => s.added.length === 1 && JSON.stringify(s.added[0]) === JSON.stringify({ ...DEFAULT_ADDED, id: 'L1' })],
+    ['colorIndex: "x"', (s) => (s.backing.colorIndex = 'x'), (s) => s.backing.colorIndex === null],
+    ['maxColors: 1000', (s) => (s.maxColors = 1000), (s) => s.maxColors === d.maxColors],
+  ]
+  for (const [name, edit, ok] of bad) check(`a bad ${name} gives the default`, ok(reopen(edit)))
+  const junkKeys = reopen((s) => {
+    s.transparent = ['#ABCDEF', 'red', 5, null]
+    s.depth.order = [1, 'x', null, 2]
+    s.added[0].nonsense = 1
+  })
+  check('a list keeps its good entries; unknown keys go', junkKeys.transparent.join() === '#ABCDEF' && junkKeys.depth.order.join() === '1,2' && !('nonsense' in junkKeys.added[0]))
+  const everyField: Settings = {
+    ...d,
+    mode: 'svg',
+    transparent: ['#112233'],
+    backgroundOnly: true,
+    maxColors: 16,
+    removedColors: [1, 3],
+    mergeDE: 0,
+    contrast: 100,
+    noise: 100,
+    noiseMethod: 'median',
+    sharpen: 100,
+    regions: 20,
+    smoothing: 0,
+    straighten: 100,
+    detail: 0,
+    lineWidth: 1.2,
+    added: [{ id: 'L1', placement: 'back', mirror: 'none', mergeOpacity: 0, transform: { xMm: -3, yMm: 4, scale: 0.5, rotationDeg: -45 }, cleanup: { ...DEFAULT_CLEANUP, noise: 40, transparent: ['#445566'], backgroundOnly: true } }],
+    depth: { enabled: true, baseThickness: 0, layerHeight: 0.2, order: [2, 0, 1], bandLayers: [3, 2, 1] },
+    size: { widthMm: 400, heightMm: 1200, linked: false, slabMm: 20 },
+    shape: { kind: 'rounded-rect', cornerMm: 0, fit: 'cover', baseHex: '#102030', transform: { xMm: 1, yMm: 2, scale: 3, rotationDeg: 4 }, hole: { enabled: true, diameterMm: 8, insetMm: 0, edge: 'bottom' } },
+    backing: { enabled: false, colorIndex: 2, thicknessMm: 0 },
+    resolution: 2048,
+    guides: { xs: [-1], ys: [2.5] },
+  }
+  const roundTrip = parseProject(buildProject({ name: 'all', settings: everyField, overrides: {}, images: { a, added: [b] } }), 'all.scproj').settings
+  check('valid settings survive at the ends of their ranges', JSON.stringify(roundTrip) === JSON.stringify(everyField))
+  check('the defaults round trip', JSON.stringify(parseProject(buildProject({ name: 'd', settings: { ...d, mode: 'svg' }, overrides: {}, images: { a, added: [] } }), 'd.scproj').settings) === JSON.stringify(d))
+
+  // #74: v2 lists the added images; a v1 file's `secondary` and `images.b` open as added[0].
+  const v2 = JSON.parse(text)
+  check('a project is saved as version 2, with added lists', v2.version === 2 && Array.isArray(v2.settings.added) && Array.isArray(v2.images.added) && !('secondary' in v2.settings) && !('b' in v2.images))
+  // v1 had no ids (#74): they are assigned on open.
+  const noId = (x: any) => x && (({ id: _, ...rest }) => rest)(x)
+  const asV1 = (doc: any) => {
+    const { added: [entry], ...rest } = doc.settings
+    return JSON.stringify({ ...doc, version: 1, settings: { ...rest, secondary: noId(entry) }, images: { a: doc.images.a, b: noId(doc.images.added[0]) ?? null } })
+  }
+  const all = JSON.parse(buildProject({ name: 'all', settings: everyField, overrides: {}, images: { a, added: [b] } }))
+  const v1 = parseProject(asV1(all), 'v1.scproj')
+  check('a v1 project with B opens with B as added[0], every setting kept', JSON.stringify(v1.settings) === JSON.stringify(everyField) && v1.images.added.length === 1 && v1.images.added[0].bytes.length === b.bytes.length)
+  const v1Alone = parseProject(asV1(JSON.parse(buildProject({ name: 'one', settings: d, overrides: {}, images: { a, added: [] } }))), 'v1a.scproj')
+  check('a v1 project without B opens with no added image', v1Alone.settings.added.length === 0 && v1Alone.images.added.length === 0)
+  const v1Stale = parseProject(JSON.stringify({ ...JSON.parse(asV1(all)), images: { a: JSON.parse(text).images.a } }), 'v1s.scproj')
+  check('a v1 project whose B is missing drops its settings too', v1Stale.settings.added.length === 0 && v1Stale.images.added.length === 0)
+  const v1NoEntry = parseProject(JSON.stringify({ ...JSON.parse(asV1(all)), settings: { maxColors: 5 } }), 'v1n.scproj')
+  check('a v1 project with B but no secondary gives B the defaults', JSON.stringify(v1NoEntry.settings.added) === JSON.stringify([{ ...DEFAULT_ADDED, id: 'L1' }]))
+  // The pipeline on a v1 project's settings is the pipeline on the ones it was saved from.
+  const sameRun = (x: PipelineResult, y: PipelineResult) =>
+    JSON.stringify(x.palette) === JSON.stringify(y.palette) &&
+    x.faceA.index.every((v, i) => v === y.faceA.index[i]) &&
+    (x.faceB === null) === (y.faceB === null) &&
+    (!x.faceB || x.faceB.index.every((v, i) => v === y.faceB!.index[i]))
+  // The smallest Mesh grid a file may hold (verify's own 64 is under it).
+  for (const [name, s] of [
+    ['B on the back', { ...flipSettings, resolution: 128, added: [{ ...addedOf(flipSettings), id: 'L1' }] }],
+    ['B merged and moved', { ...flipSettings, resolution: 128, added:[{ ...addedOf(flipSettings), id: 'L1', placement: 'merge', mergeOpacity: 60, transform: { xMm: 4, yMm: -3, scale: 0.7, rotationDeg: 20 } }] }],
+  ] as [string, Settings][]) {
+    const opened = parseProject(asV1(JSON.parse(buildProject({ name: 'p', settings: s, overrides: {}, images: { a, added: [b] } }))), 'p1.scproj').settings
+    const run = (t: Settings) => runPipeline({ a: makeHoledImage(), b: makeSparseImage(), settings: t })
+    check(`a v1 project runs as it was saved: ${name}`, JSON.stringify(opened) === JSON.stringify(s) && sameRun(run(opened), run(s)))
+  }
 }
 
 console.log('\n--- moving B never changes the colors ---')
@@ -1301,7 +1433,7 @@ console.log('\n--- moving B never changes the colors ---')
       settings: {
         ...settings,
         maxColors: 6,
-        secondary: { ...DEFAULT_SETTINGS.secondary, placement: 'back', mirror: 'none', transform },
+        added: [{ ...DEFAULT_ADDED, placement: 'back', mirror: 'none', transform }],
       },
     }),
   )
@@ -1331,7 +1463,7 @@ console.log('\n--- an added image is not placed until the user places it ---')
   const unplaced = runPipeline({
     a: makeHoledImage(),
     b: makeSparseImage(),
-    settings: { ...flipSettings, secondary: { ...flipSettings.secondary, placement: 'none' } },
+    settings: { ...flipSettings, added: [{ ...addedOf(flipSettings), placement: 'none' }] },
   })
   check(
     'not placed: same palette as A alone',
@@ -1584,7 +1716,7 @@ console.log('\n--- smoothed outlines: closed, outward, and true to the image ---
   const noisy: Settings = { ...settings, maxColors: 4, mergeDE: 0, detail: 100, smoothing: 0, resolution: 128 }
   cases.push(
     ['random blocks, blank back', runPipeline({ a: blocks(1), b: null, settings: noisy })],
-    ['random blocks, B on the back', runPipeline({ a: blocks(1), b: blocks(7), settings: { ...noisy, secondary: { ...noisy.secondary, placement: 'back', mirror: 'none' } } })],
+    ['random blocks, B on the back', runPipeline({ a: blocks(1), b: blocks(7), settings: { ...noisy, added: [{ ...addedOf(noisy), placement: 'back', mirror: 'none' }] } })],
   )
   for (const [name, r] of cases) {
     const a = audit(r)
@@ -1972,6 +2104,11 @@ console.log('\n--- size: Width and Height (#72) ---')
   // The SVG says the same size.
   const svgOf = (r: ImageResult) => svgDocument(traceSvg(r.faceA.index, r.faceA.width, r.faceA.height, r.palette, r.bounds.x, r.bounds.y))
   check('the SVG is Width x Height', svgOf(r32).includes('width="80mm" height="53.333mm"') && svgOf(free).includes('height="30mm"'))
+  // The grid's aspect is rounded, so a uniform viewBox scale would render a hair narrow (#94).
+  const art32 = traceSvg(r32.faceA.index, r32.faceA.width, r32.faceA.height, r32.palette, r32.bounds.x, r32.bounds.y)
+  const sx = art32.widthMm / art32.width
+  const sy = art32.heightMm / art32.height
+  check('each SVG axis maps to its own size', svgOf(r32).includes('preserveAspectRatio="none"') && sx !== sy, `x ${sx.toFixed(5)} vs y ${sy.toFixed(5)} mm per unit`)
   // A flip pair in padded canvases still locks as each other's reverse.
   const half = (mirror: boolean): RawImage => {
     const img = solid(200, 200)
@@ -1983,9 +2120,9 @@ console.log('\n--- size: Width and Height (#72) ---')
     }
     return img
   }
-  const pair = runImageStage({ a: half(false), b: half(true), settings: sz({}, { secondary: { ...settings.secondary, placement: 'merge' } }) })
+  const pair = runImageStage({ a: half(false), b: half(true), settings: sz({}, { added: [{ ...addedOf(settings), placement: 'merge' }] }) })
   check('a padded flip pair still locks as the reverse', pair.bReverse === true && pair.placement === 'back', `${pair.placement}`)
-  const stretched = runImageStage({ a: half(false), b: half(true), settings: sz({ linked: false, heightMm: 87 }, { secondary: { ...settings.secondary, placement: 'merge' } }) })
+  const stretched = runImageStage({ a: half(false), b: half(true), settings: sz({ linked: false, heightMm: 87 }, { added: [{ ...addedOf(settings), placement: 'merge' }] }) })
   check('unlinked, the flip pair still locks (B is stretched with A)', stretched.bReverse === true, `${stretched.placement}`)
   // A layer drawn on A's very canvas stays registered with A when A is cut to its printed part.
   const layer = solid(400, 400, { x0: 0, y0: 0, x1: 0, y1: 0 })
@@ -1994,13 +2131,13 @@ console.log('\n--- size: Width and Height (#72) ---')
     const y = Math.floor(p / 400)
     if (x >= 110 && x < 130 && y >= 160 && y < 180) layer.data.set([30, 200, 60, 255], p * 4)
   }
-  const reg = runImageStage({ a: solid(400, 400, { x0: 100, y0: 150, x1: 300, y1: 250 }), b: layer, settings: sz({}, { secondary: { ...settings.secondary, placement: 'merge' } }) })
+  const reg = runImageStage({ a: solid(400, 400, { x0: 100, y0: 150, x1: 300, y1: 250 }), b: layer, settings: sz({}, { added: [{ ...addedOf(settings), placement: 'merge' }] }) })
   const k = reg.faceA.width / 200
   const hexAt = (x: number, y: number) => reg.palette.find((p) => p.index === reg.faceA.index[Math.floor(y * k) * reg.faceA.width + Math.floor(x * k)])?.hex ?? 'clear'
   const green = (h: string) => parseInt(h.slice(3, 5), 16) > 150
   check('a layer on the canvas of A stays registered with it', green(hexAt(20, 20)) && !green(hexAt(60, 20)) && !green(hexAt(20, 60)), `${hexAt(20, 20)} at the layer, ${hexAt(60, 20)} beside it; ${reg.placement}`)
   // Older projects: a Shape's height moves into Size.
-  const old = JSON.parse(buildProject({ name: 'h', settings: DEFAULT_SETTINGS, overrides: {}, images: { a: { name: 'a.png', bytes: new Uint8Array([1]) }, b: null } }))
+  const old = JSON.parse(buildProject({ name: 'h', settings: DEFAULT_SETTINGS, overrides: {}, images: { a: { name: 'a.png', bytes: new Uint8Array([1]) }, added: [] } }))
   delete old.settings.size.heightMm
   delete old.settings.size.linked
   old.settings.shape.heightMm = 37
@@ -2039,20 +2176,20 @@ console.log('\n--- SVG mode (#9) ---')
   const back = runImageStage({
     a: makeHoledImage(),
     b: makeSparseImage(),
-    settings: { ...svgSettings, secondary: { ...svgSettings.secondary, placement: 'back' } },
+    settings: { ...svgSettings, added: [{ ...addedOf(svgSettings), placement: 'back' }] },
   })
   check('a back-face B is out of an SVG (no back face)', back.placement === 'none' && back.faceB === null)
   const { mode: _, ...older } = DEFAULT_SETTINGS
-  const reopened = parseProject(buildProject({ name: 'old', settings: older as Settings, overrides: {}, images: { a: { name: 'a.png', bytes: new Uint8Array([1]) }, b: null } }), 'old.scproj')
+  const reopened = parseProject(buildProject({ name: 'old', settings: older as Settings, overrides: {}, images: { a: { name: 'a.png', bytes: new Uint8Array([1]) }, added: [] } }), 'old.scproj')
   check('a project from before SVG mode opens in 3D', reopened.settings.mode === '3d')
-  const fresh = parseProject(buildProject({ name: 'new', settings: DEFAULT_SETTINGS, overrides: {}, images: { a: { name: 'a.png', bytes: new Uint8Array([1]) }, b: null } }), 'new.scproj')
+  const fresh = parseProject(buildProject({ name: 'new', settings: DEFAULT_SETTINGS, overrides: {}, images: { a: { name: 'a.png', bytes: new Uint8Array([1]) }, added: [] } }), 'new.scproj')
   check('a new project keeps SVG mode', fresh.settings.mode === 'svg')
 }
 
 console.log('\n--- each image has its own clean-up (#36) ---')
 {
-  const rough = { contrast: 0, noise: 0, sharpen: 0, regions: 0, smoothing: 0, straighten: 0, detail: 100, lineWidth: 0, transparent: [] as string[], backgroundOnly: false }
-  const smooth = { contrast: 0, noise: 0, sharpen: 0, regions: 0, smoothing: 100, straighten: 0, detail: 0, lineWidth: 0, transparent: [] as string[], backgroundOnly: false }
+  const rough = { contrast: 0, noise: 0, noiseMethod: 'median' as const, sharpen: 0, regions: 0, smoothing: 0, straighten: 0, detail: 100, lineWidth: 0, transparent: [] as string[], backgroundOnly: false }
+  const smooth = { contrast: 0, noise: 0, noiseMethod: 'bilateral' as const, sharpen: 0, regions: 0, smoothing: 100, straighten: 0, detail: 0, lineWidth: 0, transparent: [] as string[], backgroundOnly: false }
   // Two-color fields with 3-pixel specks; at 10 mm wide Detail decides whether
   // they stay. B is wide and short, so merged it covers a band across A.
   const speckled = (w: number, h: number, seed: number) => {
@@ -2075,7 +2212,7 @@ console.log('\n--- each image has its own clean-up (#36) ---')
     runImageStage({
       a: speckled(64, 64, 1),
       b: speckled(64, 16, 2),
-      settings: { ...a, secondary: { ...a.secondary, placement, mirror: 'none', cleanup } },
+      settings: { ...a, added: [{ ...addedOf(a), placement, mirror: 'none', cleanup }] },
     })
   const diff = (x: Uint8Array, y: Uint8Array) => {
     const at: number[] = []
@@ -2097,16 +2234,16 @@ console.log('\n--- each image has its own clean-up (#36) ---')
   const aOnly = run('merge', rough, { ...base, detail: 100, smoothing: 0 })
   check('merged: A\'s sliders still apply outside B', diff(aOnly.faceA.index, m1.faceA.index).some((i) => !inBox(i)))
   const kept = parseProject(
-    buildProject({ name: 'c', settings: { ...DEFAULT_SETTINGS, secondary: { ...DEFAULT_SETTINGS.secondary, cleanup: rough } }, overrides: {}, images: { a: { name: 'a.png', bytes: new Uint8Array([1]) }, b: null } }),
+    buildProject({ name: 'c', settings: { ...DEFAULT_SETTINGS, added: [{ ...DEFAULT_ADDED, cleanup: rough }] }, overrides: {}, images: { a: { name: 'a.png', bytes: new Uint8Array([1]) }, added: [{ name: 'b.png', bytes: new Uint8Array([2]) }] } }),
     'c.scproj',
   )
-  check('a project keeps B\'s clean-up', JSON.stringify(kept.settings.secondary.cleanup) === JSON.stringify(rough))
-  const { cleanup: _c, ...olderSecondary } = DEFAULT_SETTINGS.secondary
+  check('a project keeps B\'s clean-up', JSON.stringify(kept.settings.added[0].cleanup) === JSON.stringify(rough))
+  const { cleanup: _c, ...olderEntry } = DEFAULT_ADDED
   const older = parseProject(
-    buildProject({ name: 'o', settings: { ...DEFAULT_SETTINGS, secondary: olderSecondary as Settings['secondary'] }, overrides: {}, images: { a: { name: 'a.png', bytes: new Uint8Array([1]) }, b: null } }),
+    buildProject({ name: 'o', settings: { ...DEFAULT_SETTINGS, added: [olderEntry as AddedImage] }, overrides: {}, images: { a: { name: 'a.png', bytes: new Uint8Array([1]) }, added: [{ name: 'b.png', bytes: new Uint8Array([2]) }] } }),
     'o.scproj',
   )
-  check('an older project gives B the default clean-up', JSON.stringify(older.settings.secondary.cleanup) === JSON.stringify(DEFAULT_CLEANUP))
+  check('an older project gives B the default clean-up', JSON.stringify(older.settings.added[0].cleanup) === JSON.stringify(DEFAULT_CLEANUP))
 }
 
 console.log('\n--- transparent colors (#38) ---')
@@ -2218,12 +2355,12 @@ console.log('\n--- transparent colors (#38) ---')
   const bgRings = runImageStage({ a: checker(true), b: null, settings: { ...ck, transparent: bothKeys, removedColors: ringIds, backgroundOnly: true } })
   check('background only, the rings removed: the middle stays solid', ringIds.length >= 2 && inside(bgRings) === discCells && ring(bgRings) >= outer * 0.99, `${ringIds.length} removed, ${inside(bgRings)}/${discCells} solid inside, ${ring(bgRings)}/${outer} clear outside`)
   const flagged = parseProject(
-    buildProject({ name: 'f', settings: { ...DEFAULT_SETTINGS, backgroundOnly: true }, overrides: {}, images: { a: { name: 'a.png', bytes: new Uint8Array([1]) }, b: null } }),
+    buildProject({ name: 'f', settings: { ...DEFAULT_SETTINGS, backgroundOnly: true, added: [DEFAULT_ADDED] }, overrides: {}, images: { a: { name: 'a.png', bytes: new Uint8Array([1]) }, added: [{ name: 'b.png', bytes: new Uint8Array([2]) }] } }),
     'f.scproj',
   )
   const { backgroundOnly: _o, ...preBg } = DEFAULT_SETTINGS
-  const preOpened = parseProject(buildProject({ name: 'p', settings: preBg as Settings, overrides: {}, images: { a: { name: 'a.png', bytes: new Uint8Array([1]) }, b: null } }), 'p.scproj')
-  check('background only: a project keeps it per image, older ones open with it off', flagged.settings.backgroundOnly && !flagged.settings.secondary.cleanup.backgroundOnly && !preOpened.settings.backgroundOnly)
+  const preOpened = parseProject(buildProject({ name: 'p', settings: preBg as Settings, overrides: {}, images: { a: { name: 'a.png', bytes: new Uint8Array([1]) }, added: [] } }), 'p.scproj')
+  check('background only: a project keeps it per image, older ones open with it off', flagged.settings.backgroundOnly && flagged.settings.added.length === 1 && !flagged.settings.added[0].cleanup.backgroundOnly &&!preOpened.settings.backgroundOnly)
   // B's flag is its own: A keeps its middle, a back-face B with it off loses it to the back fill.
   // An orange back fill, so a white middle on B is not mistaken for it.
   const ckOrange = ckPlain.palette.find((p) => p.rgb.r > 200 && p.rgb.b < 100)!.index
@@ -2231,7 +2368,7 @@ console.log('\n--- transparent colors (#38) ---')
     runImageStage({
       a: checker(true),
       b: checker(true),
-      settings: { ...ck, mode: '3d', backing: { ...ck.backing, colorIndex: ckOrange }, transparent: aKeys, backgroundOnly: aOn, secondary: { ...ck.secondary, placement: 'back', mirror: 'none', cleanup: { ...DEFAULT_CLEANUP, transparent: bothKeys, backgroundOnly: bOn } } },
+      settings: { ...ck, mode: '3d', backing: { ...ck.backing, colorIndex: ckOrange }, transparent: aKeys, backgroundOnly: aOn, added: [{ ...addedOf(ck), placement: 'back', mirror: 'none', cleanup: { ...DEFAULT_CLEANUP, transparent: bothKeys, backgroundOnly: bOn } }] },
     })
   const mid = 48 * 96 + 48
   const aOnB = bothSides(true, false)
@@ -2285,7 +2422,7 @@ console.log('\n--- transparent colors (#38) ---')
     return img
   }
   const withB = (b: RawImage, placement: 'merge' | 'back', keys: string[]) =>
-    runImageStage({ a: makeImage(), b, settings: { ...flipSettings, secondary: { ...flipSettings.secondary, placement, mirror: 'none', cleanup: { ...DEFAULT_CLEANUP, transparent: keys } } } })
+    runImageStage({ a: makeImage(), b, settings: { ...flipSettings, added: [{ ...addedOf(flipSettings), placement, mirror: 'none', cleanup: { ...DEFAULT_CLEANUP, transparent: keys } }] } })
   const plainB = withB(greenBacked(), 'merge', [])
   const greenKey = plainB.palette.reduce((x, y) => (Math.abs(y.rgb.g - 140) + Math.abs(y.rgb.r - 44) < Math.abs(x.rgb.g - 140) + Math.abs(x.rgb.r - 44) ? y : x)).center
   const mergedKeyed = withB(greenBacked(), 'merge', [greenKey])
@@ -2363,11 +2500,12 @@ console.log('\n--- Minimum line width (#15) ---')
   const worst = Math.max(...steps)
   check('each 0.05 mm step changes only a few % of the cells', worst <= 0.03, `worst step ${(worst * 100).toFixed(1)}%: ${steps.map((d) => (d * 100).toFixed(1)).join(' ')}`)
   const { lineWidth: _l, ...olderSettings } = DEFAULT_SETTINGS
+  const { lineWidth: _lb, ...olderCleanup } = DEFAULT_CLEANUP
   const older = parseProject(
-    buildProject({ name: 'l', settings: olderSettings as Settings, overrides: {}, images: { a: { name: 'a.png', bytes: new Uint8Array([1]) }, b: null } }),
+    buildProject({ name: 'l', settings: { ...olderSettings, added: [{ ...DEFAULT_ADDED, cleanup: olderCleanup }] } as Settings, overrides: {}, images: { a: { name: 'a.png', bytes: new Uint8Array([1]) }, added: [{ name: 'b.png', bytes: new Uint8Array([2]) }] } }),
     'l.scproj',
   )
-  check('an older project opens with Minimum line width off', older.settings.lineWidth === 0 && older.settings.secondary.cleanup.lineWidth === 0)
+  check('an older project opens with Minimum line width off', older.settings.lineWidth === 0 && older.settings.added[0].cleanup.lineWidth === 0)
 }
 
 console.log('\n--- Sharpen: soft edges leave no blend colors (#17) ---')
@@ -2442,6 +2580,344 @@ console.log('\n--- Sharpen: soft edges leave no blend colors (#17) ---')
     prev = r
   }
   check('Sharpen: each slider step changes the result a little', worst < 0.03 && !regrow, `at most ${(worst * 100).toFixed(2)}% of cells per step`)
+}
+
+console.log('\n--- A tiny flat image gets its own colors only (#104) ---')
+{
+  const disc = (W: number, clearOutside = false): RawImage => {
+    const data = new Uint8ClampedArray(W * W * 4)
+    for (let y = 0; y < W; y++)
+      for (let x = 0; x < W; x++) {
+        const d = Math.hypot(x + 0.5 - W / 2, y + 0.5 - W / 2) / W
+        data.set(d < 0.2 ? [220, 30, 40, 255] : d < 0.4 ? [30, 60, 200, 255] : clearOutside ? [0, 0, 0, 0] : [255, 255, 255, 255], (y * W + x) * 4)
+      }
+    return { width: W, height: W, data }
+  }
+  const colors = (img: RawImage) => runImageStage({ a: img, b: null, settings: { ...DEFAULT_SETTINGS, maxColors: 16 } }).palette.map((p) => p.hex)
+  const sizes = [16, 20, 24, 32].map((W) => `${W}px ${colors(disc(W)).length}`)
+  check('a red disc in a blue ring on white is 3 colors at 16-32 px', sizes.every((s) => s.endsWith(' 3')), sizes.join(', '))
+  // A transparent outline still bleeds on a tiny image: only the canvas edge stopped counting.
+  const square = new Uint8ClampedArray(16 * 16 * 4)
+  for (let y = 3; y < 13; y++) for (let x = 3; x < 13; x++) square.set([30, 60, 200, 255], (y * 16 + x) * 4)
+  square.set([128, 128, 128, 255], (8 * 16 + 3) * 4) // a matte pixel on the alpha edge
+  const bled16 = bleedEdges({ width: 16, height: 16, data: square })
+  const at = (8 * 16 + 3) * 4
+  check('a tiny image still bleeds a matte pixel on its alpha outline', bled16.data[at] === 30 && bled16.data[at + 2] === 200, `${bled16.data.slice(at, at + 3).join(',')}`)
+}
+
+console.log('\n--- Noise reduction and Sharpen in strips are the whole-image result (#118) ---')
+{
+  // Texture, edges and a clear corner, so every filter has something to do near a strip's edge.
+  const W = 300
+  const H = 211
+  const data = new Uint8ClampedArray(W * H * 4)
+  for (let y = 0; y < H; y++)
+    for (let x = 0; x < W; x++) {
+      const n = (x * 37 + y * 101 + ((x * y) % 13)) % 29
+      const disc = (x - 150) ** 2 + (y - 100) ** 2 < 70 ** 2
+      data.set([(disc ? 220 : x < 120 ? 30 : 200) + n, (y < 90 ? 60 : 170) + n, 90 + n, x > 270 && y > 180 ? 0 : 255], (y * W + x) * 4)
+    }
+  const src: RawImage = { width: W, height: H, data }
+  const same = (p: RawImage, q: RawImage) => p.width === q.width && p.height === q.height && p.data.every((v, i) => v === q.data[i])
+  const failures: string[] = []
+  const median = (img: RawImage, level: number) => denoise(img, level, 'median')
+  const guided = (img: RawImage, level: number) => denoise(img, level, 'guided')
+  for (const [name, f] of [['Noise reduction', denoise], ['Median', median], ['Guided', guided], ['Sharpen', sharpen]] as const)
+    for (const level of [1, 50, 100])
+      for (const n of [2, 5, 7]) {
+        const strips = stripsOf(src, n)
+        if (!same(stitch(src, strips, strips.map((s) => f(s.img, level))), f(src, level))) failures.push(`${name} ${level} in ${n}`)
+      }
+  check('Noise reduction and Sharpen in strips match the whole image byte for byte', failures.length === 0, failures.join(', ') || '4 filters x 3 levels x 2, 5, 7 strips')
+  // #142: a median takes out a lone speck the bilateral filter keeps (it averages only similar colors).
+  const speck = new Uint8ClampedArray(9 * 9 * 4).fill(200)
+  speck.set([0, 0, 0, 255], (4 * 9 + 4) * 4)
+  const dot: RawImage = { width: 9, height: 9, data: speck }
+  const at = (img: RawImage) => img.data[(4 * 9 + 4) * 4]
+  check('Median removes a speck that Bilateral keeps', at(denoise(dot, 30, 'median')) === 200 && at(denoise(dot, 30)) < 100, `median ${at(denoise(dot, 30, 'median'))}, bilateral ${at(denoise(dot, 30))}`)
+  // Guided: grain on two flat halves smooths, the step between them stays (no halo beyond 2 px).
+  {
+    const gw = 40, gh = 20, gd = new Uint8ClampedArray(gw * gh * 4)
+    let g = 7
+    for (let i = 0; i < gw * gh; i++) { g = (g * 1103515245 + 12345) >>> 0; const v = ((i % gw) < 20 ? 50 : 200) + ((g >>> 16) % 17) - 8; gd.set([v, v, v, 255], i * 4) }
+    const out = denoise({ width: gw, height: gh, data: gd }, 50, 'guided')
+    const spread = (img: Uint8ClampedArray, x0: number, x1: number) => { let lo = 255, hi = 0; for (let y = 4; y < 16; y++) for (let x = x0; x < x1; x++) { lo = Math.min(lo, img[(y * gw + x) * 4]); hi = Math.max(hi, img[(y * gw + x) * 4]) } return hi - lo }
+    const edge = [17, 22].map((x) => out.data[(10 * gw + x) * 4])
+    check('Guided smooths grain and keeps the edge', spread(out.data, 4, 15) < spread(gd, 4, 15) / 2 && Math.abs(edge[0] - 50) <= 10 && Math.abs(edge[1] - 200) <= 10, `grain ${spread(gd, 4, 15)} -> ${spread(out.data, 4, 15)}, 3 px from the edge ${edge.join(' | ')}`)
+  }
+  check('an image shorter than two margins is one strip', stripsOf({ width: 8, height: 40, data: new Uint8ClampedArray(8 * 40 * 4) }, 6).length === 1)
+}
+
+console.log('\n--- A 0.2 project keeps B where it was on a padded A (#97) ---')
+{
+  const img = (w: number, h: number, f: (x: number, y: number) => number[]): RawImage => {
+    const data = new Uint8ClampedArray(w * h * 4)
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) data.set(f(x, y), (y * w + x) * 4)
+    return { width: w, height: h, data }
+  }
+  // A 32 px red square off-centre on a 64 px clear canvas; an 8 px blue B, merged, scale 0.25, moved (4, 2) mm.
+  const a = img(64, 64, (x, y) => (x >= 8 && x < 40 && y >= 16 && y < 48 ? [220, 30, 30, 255] : [0, 0, 0, 0]))
+  const b = img(8, 8, () => [30, 30, 220, 255])
+  const old: Settings = { ...DEFAULT_SETTINGS, mode: '3d', resolution: 256, added: [{ ...DEFAULT_ADDED, placement: 'merge', transform: { xMm: 4, yMm: 2, scale: 0.25, rotationDeg: 0 } }] }
+  const placed = (s: Settings) => {
+    const r = runImageStage({ a, b, settings: s })
+    const W = r.faceA.width
+    const mm = r.bounds.x / W
+    const box = (pick: (c: RGB) => boolean) => {
+      const ids = new Set(r.palette.filter((p) => pick(p.rgb)).map((p) => p.index))
+      let [x0, x1, y0, y1] = [W, -1, W, -1]
+      r.faceA.index.forEach((v, i) => {
+        if (!ids.has(v)) return
+        const [x, y] = [i % W, Math.floor(i / W)]
+        ;[x0, x1, y0, y1] = [Math.min(x0, x), Math.max(x1, x), Math.min(y0, y), Math.max(y1, y)]
+      })
+      return { cx: ((x0 + x1 + 1) / 2) * mm, cy: ((y0 + y1 + 1) / 2) * mm, w: (x1 - x0 + 1) * mm }
+    }
+    const red = box((c) => c.r > 150 && c.b < 100)
+    const blue = box((c) => c.b > 150 && c.r < 100)
+    return [blue.w / red.w, (blue.cx - red.cx) / red.w, (blue.cy - red.cy) / red.w]
+  }
+  // Measured by the same probe on the v0.2.0 source: B 15.94 mm on a 40 mm art, 12.03 / 1.88 mm off its centre.
+  const then = [15.94 / 40, 12.03 / 40, 1.88 / 40]
+  const now = placed(fromCanvasFace(old, a, b))
+  const unmigrated = placed(old)
+  const near = (v: number[]) => v.every((x, i) => Math.abs(x - then[i]) < 0.02)
+  const fmt = (v: number[]) => v.map((x) => x.toFixed(3)).join(' / ')
+  check('a 0.2 project opens with B where it was against the art', near(now) && !near(unmigrated), `size / x / y in art widths: 0.2 ${fmt(then)}, migrated ${fmt(now)}, unmigrated ${fmt(unmigrated)}`)
+  const layer = fromCanvasFace(old, a, { width: 64, height: 64 }).added[0].transform
+  check('a layer on A\'s canvas keeps its scale, its offset rescaled', layer.scale === 0.25 && layer.xMm === 8 && layer.yMm === 4, JSON.stringify(layer))
+  const full = img(32, 32, () => [220, 30, 30, 255])
+  check('nothing changes without padding, with a Shape, or on the back', fromCanvasFace(old, full, b) === old && fromCanvasFace({ ...old, shape: { ...old.shape, kind: 'rect' } }, a, b).added === old.added && fromCanvasFace({ ...old, added: [{ ...addedOf(old), placement: 'back' }] }, a, b).added[0].transform === old.added[0].transform)
+  // #97's migration on a v1 file: B's transform is read from `secondary` once it is added[0].
+  const v1Padded = JSON.stringify({ app: 'StratumChroma', version: 1, images: { a: { name: 'a.png', data: 'AA==' }, b: { name: 'b.png', data: 'AA==' } }, settings: { ...old, size: { widthMm: 80 }, added: undefined, secondary: old.added[0] } })
+  const v1Opened = parseProject(v1Padded, 'v1p.scproj')
+  check('a v1 file from before #72 still migrates B', v1Opened.faceFromCanvas === true && near(placed(fromCanvasFace(v1Opened.settings, a, b))))
+  const file = (size: object) => JSON.stringify({ app: 'StratumChroma', version: 1, images: { a: { name: 'a.png', data: 'AA==' } }, settings: { size } })
+  check('only a file from before #72 is flagged', parseProject(file({ widthMm: 80 }), 'o.scproj').faceFromCanvas === true && parseProject(file({ widthMm: 80, linked: true }), 'n.scproj').faceFromCanvas === false)
+}
+
+console.log('\n--- Per-image caches keep the last results only (#90) ---')
+{
+  const src = makeImage()
+  const cache = new WeakMap<RawImage, Map<number, object>>()
+  let made = 0
+  const at = (key: number) => recent(cache, src, key, () => (made++, {}))
+  for (let key = 1; key <= 100; key++) at(key)
+  check('a sweep keeps only the last results', cache.get(src)?.size === KEPT_PER_IMAGE && made === 100, `${cache.get(src)?.size} kept of ${made}`)
+  const last = at(99)
+  check('returning to the last value makes nothing', made === 100 && at(100) !== last && at(99) === last)
+  at(99)
+  at(101)
+  const evictions = made
+  at(99)
+  check('a value used again outlives an older one', made === evictions)
+
+  const before = sharpenCached(src, 10)
+  check('Sharpen returns to its last level from the cache', (sharpenCached(src, 20), sharpenCached(src, 10)) === before)
+  sharpenCached(src, 20)
+  sharpenCached(src, 30)
+  const again = sharpenCached(src, 10)
+  check('an evicted level is rebuilt the same', again !== before && again.data.every((v, i) => v === before.data[i]))
+}
+
+console.log('\n--- layers: added images keyed by id, painted in list order (#74) ---')
+{
+  // A 64 px face, 10 mm wide; each layer is 32 x 16 px placed 1:1 on the grid.
+  const W = 64
+  const field = (w: number, h: number, f: (x: number, y: number) => number[]): RawImage => {
+    const data = new Uint8ClampedArray(w * h * 4)
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) data.set(f(x, y), (y * w + x) * 4)
+    return { width: w, height: h, data }
+  }
+  // Two fields with a 3 px speck every 6 px: Detail 100 keeps the specks, 0 folds them.
+  const specked = (x: number, y: number, w: number) => (x % 6 < 3 && y % 6 < 3 ? [240, 220, 90, 255] : x < w / 2 ? [220, 80, 60, 255] : [40, 90, 160, 255])
+  const A = field(W, W, (x, y) => specked(x + 1, y + 1, W))
+  const L1 = field(32, 16, (x, y) => specked(x, y, 32))
+  const L2 = field(32, 16, (x, y) => specked(x + 2, y + 1, 32))
+  const base: Settings = { ...settings, maxColors: 3, size: { widthMm: 10, heightMm: 10, linked: true, slabMm: 2 } }
+  const cell = base.size.widthMm / W
+  const grid = { width: W, height: W }
+  const rough = { ...DEFAULT_CLEANUP, smoothing: 0, detail: 100 }
+  const soft = { ...DEFAULT_CLEANUP, smoothing: 100, detail: 0 }
+  const at = (dx: number, dy = 0): Transform => ({ xMm: dx * cell, yMm: dy * cell, scale: 0.5, rotationDeg: 0 })
+  const layer = (id: string, cleanup = rough, transform = at(id === 'L1' ? -8 : 8), placement: AddedImage['placement'] = 'merge'): AddedImage =>
+    ({ ...DEFAULT_ADDED, id, placement, cleanup, transform })
+  const run = (added: AddedImage[], a: Partial<Settings> = {}) => runImageStage({ a: A, added: { L1, L2 }, settings: { ...base, ...a, added } })
+  const maskOf = (img: RawImage, t: Transform) => {
+    const px = placeImage(img, grid, placedFrom(t, fittedSize(img.width, img.height, grid, 'contain'), grid, base.size.widthMm))
+    return Uint8Array.from({ length: W * W }, (_, p) => (px[4 * p + 3] >= 128 ? 1 : 0))
+  }
+  const m1 = maskOf(L1, at(-8))
+  const m2 = maskOf(L2, at(8))
+  const diff = (x: Uint8Array, y: Uint8Array) => [...x.keys()].filter((i) => x[i] !== y[i])
+  const r0 = run([layer('L1'), layer('L2')])
+  const r1 = run([layer('L1', soft), layer('L2')])
+  const r2 = run([layer('L1'), layer('L2', soft)])
+  const r3 = run([layer('L1'), layer('L2')], { smoothing: 100, detail: 0 })
+  const d1 = diff(r0.faceA.index, r1.faceA.index)
+  const d2 = diff(r0.faceA.index, r2.faceA.index)
+  const d3 = diff(r0.faceA.index, r3.faceA.index)
+  check('three images: the lower layer\'s clean-up applies only where it shows', d1.length > 0 && d1.every((i) => m1[i] && !m2[i]), `${d1.length} cells`)
+  check('three images: the top layer\'s clean-up applies in its area, the overlap included', d2.length > 0 && d2.every((i) => m2[i]) && d2.some((i) => m1[i]), `${d2.length} cells, ${d2.filter((i) => m1[i]).length} in the overlap`)
+  check('three images: A\'s clean-up applies outside the layers', d3.length > 0 && d3.every((i) => !m1[i] && !m2[i]), `${d3.length} cells`)
+  check('three images: the palette is the same whatever the clean-up', [r1, r2, r3].every((r) => JSON.stringify(r.clusters) === JSON.stringify(r0.clusters)))
+  check('each layer reports where it went', r0.placements.L1 === 'merge' && r0.placements.L2 === 'merge' && r0.placement === 'merge')
+
+  // Moving a layer changes no color nor cluster id: the palette sees each fitted and centred.
+  const colorsOf = (r: ImageResult) => new Set(r.palette.map((p) => `${p.index}:${p.hex}`))
+  const moved = run([layer('L1'), layer('L2', rough, { xMm: 1.2, yMm: -2, scale: 0.4, rotationDeg: 25 })])
+  check('moving one layer changes no palette color or id', JSON.stringify(moved.clusters) === JSON.stringify(r0.clusters) && [...colorsOf(moved)].every((c) => colorsOf(r0).has(c)) && diff(moved.faceA.index, r0.faceA.index).length > 0)
+
+  // Reordering: solid layers, so the overlap shows only whose color is on top.
+  const red = field(32, 16, () => [210, 40, 40, 255])
+  const green = field(32, 16, () => [40, 170, 60, 255])
+  const plainA = field(W, W, () => [235, 235, 235, 255])
+  const order = (added: AddedImage[]) => runImageStage({ a: plainA, added: { L1: red, L2: green }, settings: { ...base, added } })
+  const up = order([layer('L1', DEFAULT_CLEANUP), layer('L2', DEFAULT_CLEANUP)])
+  const down = order([layer('L2', DEFAULT_CLEANUP), layer('L1', DEFAULT_CLEANUP)])
+  const idOf = (r: ImageResult, f: (c: RGB) => boolean) => r.palette.find((p) => f(p.rgb))?.index
+  const isRed = (c: RGB) => c.r > 150 && c.g < 100
+  const isGreen = (c: RGB) => c.g > 120 && c.r < 100
+  const overlap = (i: number) => m1[i] === 1 && m2[i] === 1
+  const swapped = diff(up.faceA.index, down.faceA.index)
+  check('reordering two layers keeps the palette and its ids', JSON.stringify(up.palette.map((p) => [p.index, p.hex]).sort()) === JSON.stringify(down.palette.map((p) => [p.index, p.hex]).sort()) && JSON.stringify(up.clusters) === JSON.stringify(down.clusters))
+  check(
+    'reordering two layers changes which paints on top where they overlap, and nothing else',
+    swapped.length > 0 && swapped.every(overlap) && [...m1.keys()].filter(overlap).every((i) => up.faceA.index[i] === idOf(up, isGreen) && down.faceA.index[i] === idOf(down, isRed)),
+    `${swapped.length} cells swapped, ${[...m1.keys()].filter(overlap).length} overlap`,
+  )
+
+  // One back face: the first layer asking for it gets it, the second is merged.
+  const two = runPipeline({ a: plainA, added: { L1: red, L2: green }, settings: { ...base, added: [layer('L1', DEFAULT_CLEANUP, at(0), 'back'), layer('L2', DEFAULT_CLEANUP, at(8), 'back')] } })
+  const one = runPipeline({ a: plainA, added: { L1: red, L2: green }, settings: { ...base, added: [layer('L1', DEFAULT_CLEANUP, at(0), 'back'), layer('L2', DEFAULT_CLEANUP, at(8), 'merge')] } })
+  const sameFaces = (x: PipelineResult, y: PipelineResult) =>
+    JSON.stringify(x.palette) === JSON.stringify(y.palette) && diff(x.faceA.index, y.faceA.index).length === 0 && !!x.faceB && !!y.faceB && diff(x.faceB.index, y.faceB.index).length === 0
+  check('two layers on the back face: only the first is used, the other merged', two.placements.L1 === 'back' && two.placements.L2 === 'merge' && sameFaces(two, one) && two.depthBlocked)
+  check('the back face shows the first layer only', idOf(two, isRed) !== undefined && two.faceB!.index.includes(idOf(two, isRed)!) && !two.faceB!.index.includes(idOf(two, isGreen)!))
+
+  // The reverse lock goes to the first layer whose outline mirrors A's; one that only asked for the back is merged.
+  const ell = (x: number, y: number) => (x >= 10 && x < 30 && y >= 10 && y < 54) || (x >= 10 && x < 50 && y >= 40 && y < 54)
+  const ellA = field(W, W, (x, y) => (ell(x, y) ? [200, 30, 30, 255] : [0, 0, 0, 0]))
+  const ellB = field(W, W, (x, y) => (ell(63 - x, y) ? [30, 30, 200, 255] : [0, 0, 0, 0]))
+  const locked = runPipeline({ a: ellA, added: { L1: green, L2: ellB }, settings: { ...base, added: [layer('L1', DEFAULT_CLEANUP, at(0), 'back'), layer('L2', DEFAULT_CLEANUP, IDENTITY_TRANSFORM, 'merge')] } })
+  check('a second layer mirroring A takes the back face from one that only asked for it', locked.placements.L2 === 'back' && locked.placements.L1 === 'merge' && locked.faceB !== null)
+
+  // 2c: every layer has its row's picture and what was applied to it, placed or not.
+  const rows = runImageStage({ a: plainA, added: { L1: red, L2: green, L3: red }, settings: { ...base, added: [layer('L1', DEFAULT_CLEANUP, at(0), 'back'), layer('L2', DEFAULT_CLEANUP, at(8), 'merge'), layer('L3', DEFAULT_CLEANUP, at(4), 'none')] } })
+  const px = rows.view.width * rows.view.height * 4
+  check(
+    'each layer has its own picture and placement in the result (#74)',
+    ['L1', 'L2', 'L3'].every((id) => rows.view.layers[id]?.length === px) &&
+      rows.layers.L1?.placement === 'back' && rows.layers.L2?.placement === 'merge' && rows.layers.L3?.placement === 'none' &&
+      !!rows.layers.L1.fit && !!rows.layers.L2.fit && rows.layers.L3.fit === null,
+    JSON.stringify(rows.layers),
+  )
+  const named: Settings = { ...base, added: [layer('L1', { ...DEFAULT_CLEANUP, detail: 7 }), layer('L2', { ...DEFAULT_CLEANUP, detail: 9 })] }
+  const rowRed = idOf(rows, isRed)!, rowGreen = idOf(rows, isGreen)!
+  check(
+    "each image's chips are its own colors: A's where no layer covers it, a layer's under it (#74)",
+    rows.layers.L1.colors.includes(rowRed) && !rows.layers.L1.colors.includes(rowGreen) &&
+      rows.layers.L2.colors.includes(rowGreen) && !rows.layers.L2.colors.includes(rowRed) &&
+      rows.layers.L3.colors.length === 0 && !rows.aColors.includes(rowGreen) && !rows.aColors.includes(rowRed) && rows.aColors.length > 0,
+    `A ${rows.aColors}, L1 ${rows.layers.L1.colors}, L2 ${rows.layers.L2.colors}; red ${rowRed}, green ${rowGreen}`,
+  )
+  // A layer's own keys show on its As placed picture (in Edit, the only row shown); its Original stays as loaded.
+  const greenHex = rows.palette.find((p) => p.index === rowGreen)!.center
+  const keyedRun = runImageStage({ a: plainA, added: { L1: red, L2: green, L3: red }, settings: { ...base, added: [layer('L1', DEFAULT_CLEANUP, at(0), 'back'), layer('L2', { ...DEFAULT_CLEANUP, transparent: [greenHex] }, at(8), 'merge'), layer('L3', DEFAULT_CLEANUP, at(4), 'none')] } })
+  const opaque = (px: Uint8ClampedArray) => { let n = 0; for (let i = 3; i < px.length; i += 4) if (px[i] >= 128) n++; return n }
+  check(
+    "a layer's transparent colors clear its As placed picture, not its Original",
+    opaque(keyedRun.view.keyed.L2) === 0 && opaque(keyedRun.view.layers.L2) === opaque(rows.view.layers.L2) && opaque(rows.view.keyed.L2) === opaque(rows.view.layers.L2) && opaque(keyedRun.view.keyed.L1) === opaque(keyedRun.view.layers.L1),
+    `L2 keyed ${opaque(keyedRun.view.keyed.L2)}, as loaded ${opaque(keyedRun.view.layers.L2)}`,
+  )
+  const plainBase = { ...base, added: [] }
+  const both = { ...base, added: [layer('L1', DEFAULT_CLEANUP, at(-8), 'merge'), layer('L2', DEFAULT_CLEANUP, at(8), 'merge')] }
+  const unplacedBoth = { ...base, added: both.added.map((e) => ({ ...e, placement: 'none' as const })) }
+  const nA = suggestColors(plainA, plainBase), nBoth = suggestColors(plainA, both, { L1: red, L2: green }), nNone = suggestColors(plainA, unplacedBoth, { L1: red, L2: green })
+  check('Max colors from the images counts the placed layers, not the unplaced ones (#74)', nBoth > nA && nNone === nA, `A ${nA}, with two merged ${nBoth}, unplaced ${nNone}`)
+  // #79: a row dropped above another lands just in front of it; above A's row, just above the base.
+  const ord = ['L1', 'L2', 'L3']
+  const dropped = (id: string, over: string) => { const to = dropIndex(ord, id, over); if (to === null) return null; const o = [...ord]; o.splice(to, 0, ...o.splice(o.indexOf(id), 1)); return o.join() }
+  check(
+    'dropping a layer row above another puts it just in front; no-op drops are refused (#79)',
+    dropped('L1', 'L3') === 'L2,L3,L1' && dropped('L3', 'a') === 'L3,L1,L2' && dropped('L3', 'L1') === 'L1,L3,L2' && dropped('L1', 'L2') === 'L2,L1,L3' && dropped('L2', 'L1') === null && dropped('L2', 'L2') === null && dropped('L1', 'a') === null,
+  )
+  check('letters follow the layer id, not its place in the order (#79)', letterOfId('L1') === 'B' && letterOfId('L3') === 'D' && letterOfId('x') === '?')
+  check('cleanupOf names a layer by id, and B by its old name', cleanupOf(named, 'L2').detail === 9 && cleanupOf(named, 'b').detail === 7)
+
+  // A layer not placed is out of the model and the palette, whatever else is placed.
+  const none = runPipeline({ a: plainA, added: { L1: red, L2: green }, settings: { ...base, added: [layer('L1', DEFAULT_CLEANUP), layer('L2', DEFAULT_CLEANUP, at(8), 'none')] } })
+  const alone = runPipeline({ a: plainA, added: { L1: red }, settings: { ...base, added: [layer('L1', DEFAULT_CLEANUP)] } })
+  check('a layer not placed spends no color and leaves the faces alone', none.placements.L2 === 'none' && sameFacesA(none, alone) && none.placement === 'merge')
+  function sameFacesA(x: PipelineResult, y: PipelineResult) {
+    return JSON.stringify(x.palette) === JSON.stringify(y.palette) && diff(x.faceA.index, y.faceA.index).length === 0
+  }
+
+  // The worker keys images by id: that is the `b` shorthand's run for one added image.
+  const shorthand = runPipeline({ a: makeHoledImage(), b: makeSparseImage(), settings: { ...flipSettings, added: [{ ...addedOf(flipSettings), id: 'L1' }] } })
+  const keyed = runPipeline({ a: makeHoledImage(), added: { L1: makeSparseImage() }, settings: { ...flipSettings, added: [{ ...addedOf(flipSettings), id: 'L1' }] } })
+  check('images keyed by id run as the one-image shorthand', sameFaces(shorthand, keyed) && keyed.backFill === shorthand.backFill)
+
+  // Project files: ids and the layer order round trip; older files get ids on open.
+  const a = { name: 'a.png', bytes: new Uint8Array([1]) }
+  const ordered: Settings = { ...DEFAULT_SETTINGS, added: [layer('L2'), layer('L1', soft)] }
+  const imgs = [{ id: 'L2', name: 'two.png', bytes: new Uint8Array([2, 2]) }, { id: 'L1', name: 'one.png', bytes: new Uint8Array([1, 1, 1]) }]
+  const text = buildProject({ name: 'layers', settings: ordered, overrides: {}, images: { a, added: imgs } })
+  const back = parseProject(text, 'layers.scproj')
+  check('a project keeps the layers\' ids and order', JSON.stringify(back.settings) === JSON.stringify(ordered) && back.images.added.map((x) => `${x.id}:${x.name}:${x.bytes.length}`).join() === 'L2:two.png:2,L1:one.png:3')
+  const doc = JSON.parse(text)
+  const shuffled = parseProject(JSON.stringify({ ...doc, images: { ...doc.images, added: [...doc.images.added].reverse() } }), 's.scproj')
+  check('images are matched to their entries by id, in layer order', shuffled.settings.added.map((e) => e.id).join() === 'L2,L1' && shuffled.images.added.map((x) => x.name).join() === 'two.png,one.png')
+  // As 2a saved it: v2 lists without ids, paired by position.
+  const noIds = (x: any) => (({ id: _, ...rest }) => rest)(x)
+  const as2a = parseProject(JSON.stringify({ ...doc, settings: { ...doc.settings, added: doc.settings.added.map(noIds) }, images: { ...doc.images, added: doc.images.added.map(noIds) } }), '2a.scproj')
+  check('a 2a project opens with fresh, unique ids, by position', as2a.settings.added.map((e) => e.id).join() === 'L1,L2' && as2a.images.added.map((x) => `${x.id}:${x.name}`).join() === 'L1:two.png,L2:one.png' && JSON.stringify(as2a.settings.added[1].cleanup) === JSON.stringify(soft))
+  const dup = parseProject(JSON.stringify({ ...doc, settings: { ...doc.settings, added: doc.settings.added.map((e: any) => ({ ...e, id: 'L2' })) }, images: { ...doc.images, added: doc.images.added.map(noIds) } }), 'd.scproj')
+  check('a repeated id is replaced', new Set(dup.settings.added.map((e) => e.id)).size === 2 && dup.images.added.every((x, i) => x.id === dup.settings.added[i].id))
+  // A 2a file runs as it was saved: the ids it gets change nothing.
+  const s2a: Settings = { ...flipSettings, resolution: 128, added: [{ ...addedOf(flipSettings), placement: 'merge', mergeOpacity: 60, transform: { xMm: 4, yMm: -3, scale: 0.7, rotationDeg: 20 } }] }
+  const file2a = JSON.parse(buildProject({ name: 'p', settings: s2a, overrides: {}, images: { a, added: [{ id: '', ...imgs[0] }] } }))
+  const opened2a = parseProject(JSON.stringify({ ...file2a, settings: { ...file2a.settings, added: file2a.settings.added.map(noIds) }, images: { ...file2a.images, added: file2a.images.added.map(noIds) } }), 'p2a.scproj').settings
+  const runOf = (t: Settings) => runPipeline({ a: makeHoledImage(), added: { [t.added[0].id]: makeSparseImage() }, settings: t })
+  check('a 2a project runs as it was saved', opened2a.added[0].id === 'L1' && JSON.stringify({ ...opened2a, added: opened2a.added.map(noIds) }) === JSON.stringify({ ...s2a, added: s2a.added.map(noIds) }) && sameFacesA(runOf(opened2a), runOf(s2a)))
+}
+
+{
+  // #140: a hole split into two shades is judged as one feature. Cells 0.1 mm,
+  // so Detail 50 merges islands under 50 cells.
+  const field = (paint: (x: number, y: number) => number) => Uint8Array.from({ length: 40 * 40 }, (_, p) => paint(p % 40, (p / 40) | 0))
+  const count = (ix: Uint8Array, c: number) => ix.reduce((n, v) => n + (v === c ? 1 : 0), 0)
+  const hole = field((x, y) => (y >= 10 && y < 15 ? (x >= 10 && x < 16 ? 1 : x >= 16 && x < 22 ? 2 : 0) : 0))
+  despeckle(hole, 40, 40, 50, 0.1, 0.1)
+  check('a hole of two shades over Detail\'s minimum stays, in one color', count(hole, 1) === 60 && count(hole, 2) === 0, `${count(hole, 1)} / ${count(hole, 2)}`)
+  const noise = field((x, y) => (y >= 10 && y < 15 ? (x >= 10 && x < 14 ? 1 : x >= 14 && x < 18 ? 2 : 0) : 0))
+  despeckle(noise, 40, 40, 50, 0.1, 0.1)
+  check('two shades under Detail\'s minimum together still go', count(noise, 0) === 1600)
+  // An edge's blends border both sides: never kept as a strip, however long.
+  const rim = field((x, y) => (x < 19 ? 0 : x > 20 ? 3 : ((y / 6) | 0) % 2 ? 1 : 2))
+  despeckle(rim, 40, 40, 50, 0.1, 0.1)
+  check('small shades along an edge between two colors still go', count(rim, 1) + count(rim, 2) === 0)
+  // A letter's counter: a hole wholly inside a letter (which lies inside the
+  // background) stays down to 20% of the minimum, 10 cells; a speck in the
+  // background, which reaches the canvas edge, does not (the noise above).
+  const letter = (hole: (x: number, y: number) => boolean) => field((x, y) => (x >= 10 && x < 30 && y >= 10 && y < 30 ? (hole(x, y) ? 0 : 1) : 0))
+  const counter = letter((x, y) => x >= 18 && x < 22 && y >= 18 && y < 23)
+  despeckle(counter, 40, 40, 50, 0.1, 0.1)
+  check('a letter\'s counter under Detail\'s minimum but over the hole minimum stays', count(counter, 1) === 380, `${count(counter, 1)} letter cells`)
+  const pinhole = letter((x, y) => x >= 18 && x < 21 && y >= 18 && y < 21)
+  despeckle(pinhole, 40, 40, 50, 0.1, 0.1)
+  check('a hole under the hole minimum still goes', count(pinhole, 1) === 400)
+  const onEdge = letter(() => false)
+  for (let y = 18; y < 23; y++) for (let x = 28; x < 32; x++) onEdge[y * 40 + x] = 2
+  despeckle(onEdge, 40, 40, 50, 0.1, 0.1)
+  check('a speck across a letter\'s edge is no hole: it goes', count(onEdge, 2) === 0)
+  // A small counter is its fill plus a pale rim of blends, the rim the larger:
+  // it keeps the fill's green, which stands out from the white letter.
+  const pal = [{ r: 113, g: 174, b: 75 }, { r: 255, g: 255, b: 255 }, { r: 223, g: 229, b: 198 }]
+  const rimmed = letter((x, y) => x >= 17 && x < 23 && y >= 17 && y < 23)
+  for (let y = 17; y < 23; y++) for (let x = 17; x < 23; x++) rimmed[y * 40 + x] = x >= 18 && x < 22 && y >= 18 && y < 22 ? 0 : 2
+  despeckle(rimmed, 40, 40, 50, 0.1, 0.1, pal)
+  check('a small counter keeps its fill\'s color, not its rim\'s', count(rimmed, 2) === 0 && count(rimmed, 1) === 364, `${count(rimmed, 2)} rim cells, ${count(rimmed, 1)} letter cells`)
 }
 
 console.log(`\n${failures === 0 ? 'ALL CHECKS PASSED' : `${failures} CHECK(S) FAILED`}`)

@@ -22,7 +22,6 @@ export type OpenedProject = { path: string; text: string } | { error: string }
 
 export interface StratumChromaApi {
   openImage(): Promise<PickedFile | null>
-  readFile(path: string): Promise<PickedFile | null>
   export3mf(req: {
     suggestedName: string
     parts: { path: string; text: string }[]
@@ -49,12 +48,13 @@ export interface StratumChromaApi {
   onCloseRequested(handler: () => void): void
   /** close the window, the question answered */
   closeWindow(): void
+  /** the window can't show the unsaved-changes question any more (#98) */
+  rendererFailed(): void
   platform: NodeJS.Platform
 }
 
 const api: StratumChromaApi = {
   openImage: () => ipcRenderer.invoke('dialog:openImage'),
-  readFile: (path) => ipcRenderer.invoke('file:read', path),
   export3mf: (req) => ipcRenderer.invoke('export:3mf', req),
   exportStl: (req) => ipcRenderer.invoke('export:stl', req),
   exportSvg: (req) => ipcRenderer.invoke('export:svg', req),
@@ -70,6 +70,7 @@ const api: StratumChromaApi = {
     ipcRenderer.on('app:closeRequested', () => handler())
   },
   closeWindow: () => ipcRenderer.send('app:close'),
+  rendererFailed: () => ipcRenderer.send('app:rendererFailed'),
   platform: process.platform,
 }
 

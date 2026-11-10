@@ -11,7 +11,7 @@ import sampleUrl from '../assets/sample.svg?url'
 export const TOUR_SEEN = 'stratumchroma.tourSeen'
 
 const STEPS: { target: string; title: string; body: string }[] = [
-  { target: 'add-image', title: 'Add an image', body: 'Click Add image, or drop a PNG, JPG or WebP anywhere on the window. A project holds two images, A and B.' },
+  { target: 'add-image', title: 'Add an image', body: 'Click Add image, or drop a PNG, JPG or WebP anywhere on the window. A project holds up to eight images: A is the base, and B, C and the rest are layers over it.' },
   {
     target: 'image-row',
     title: 'Original and Result',

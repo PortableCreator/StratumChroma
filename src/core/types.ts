@@ -10,6 +10,9 @@ export type Placement = 'none' | 'merge' | 'back'
 /** Mirror applies to the back face only (SegmentedControl README). */
 export type Mirror = 'none' | 'horizontal' | 'vertical'
 
+/** Noise reduction's filter (#142): bilateral for soft noise and grain, guided the same without halos, median for specks. */
+export type NoiseMethod = 'bilateral' | 'guided' | 'median'
+
 export interface RGB {
   r: number
   g: number
@@ -95,10 +98,11 @@ export interface Transform {
 export const IDENTITY_TRANSFORM: Transform = { xMm: 0, yMm: 0, scale: 1, rotationDeg: 0 }
 
 /** One image's clean-up (#36). Side A's are the top-level Settings fields, so
- *  older projects load unchanged; side B's are `secondary.cleanup`. */
+ *  older projects load unchanged; side B's are `added[0].cleanup`. */
 export interface Cleanup {
   contrast: number
   noise: number
+  noiseMethod: NoiseMethod
   sharpen: number
   regions: number
   smoothing: number
@@ -115,7 +119,7 @@ export interface Cleanup {
 }
 
 /** What a newly added image starts with. */
-export const DEFAULT_CLEANUP: Cleanup = { contrast: 0, noise: 0, sharpen: 0, regions: 0, smoothing: 50, straighten: 0, detail: 50, lineWidth: 0, transparent: [], backgroundOnly: false }
+export const DEFAULT_CLEANUP: Cleanup = { contrast: 0, noise: 0, noiseMethod: 'bilateral', sharpen: 0, regions: 0, smoothing: 50, straighten: 0, detail: 50, lineWidth: 0, transparent: [], backgroundOnly: false }
 
 export interface SecondarySettings {
   placement: Placement
@@ -125,6 +129,24 @@ export interface SecondarySettings {
   transform: Transform
   /** image B's own clean-up sliders */
   cleanup: Cleanup
+}
+
+/** One added image's settings (#74): image B is `added[0]`. The list is the
+ *  layer order, bottom to top over A; images are keyed by `id`, so reordering
+ *  the list (an undo step) moves no pixels. */
+export interface AddedImage extends SecondarySettings {
+  /** short and unique within the project (`newLayerId`); never 'a', the base's name */
+  id: string
+}
+
+/** What an absent added image reads as: what `secondary` held before #74. */
+export const DEFAULT_ADDED: AddedImage = {
+  id: '',
+  placement: 'merge',
+  mirror: 'horizontal',
+  mergeOpacity: 100,
+  transform: IDENTITY_TRANSFORM,
+  cleanup: DEFAULT_CLEANUP,
 }
 
 /** `image` = side A's alpha is the outline, as before shapes existed; any
@@ -186,9 +208,9 @@ export type OutputMode = 'svg' | '3d'
 export interface Settings {
   /** svg (the default) or 3d; in svg no mesh is built, and depth and the back face do not apply */
   mode: OutputMode
-  /** side A's transparent colors (#38); B's are secondary.cleanup.transparent */
+  /** side A's transparent colors (#38); B's are added[0].cleanup.transparent */
   transparent: string[]
-  /** side A's Background only (#55); B's is secondary.cleanup.backgroundOnly */
+  /** side A's Background only (#55); B's is added[0].cleanup.backgroundOnly */
   backgroundOnly: boolean
   /** 2..16, default 6 */
   maxColors: number
@@ -218,6 +240,8 @@ export interface Settings {
    * the palette. Changes the clustering, so it clears removedColors.
    */
   noise: number
+  /** Noise reduction's filter (#142); the level stays the strength. Clears removedColors while noise is on. */
+  noiseMethod: NoiseMethod
   /**
    * 0..100, 0 is off. Unsharp mask after noise reduction (sharpen), so soft
    * edges' blends don't become colors; the printed colors stay the source's.
@@ -242,7 +266,8 @@ export interface Settings {
   detail: number
   /** 0..1.2 mm, default 0 (off). Features narrower than this are thickened or removed (enforceLineWidth). */
   lineWidth: number
-  secondary: SecondarySettings
+  /** the added images (#74), one entry per image loaded besides A: B is added[0] */
+  added: AddedImage[]
   depth: DepthSettings
   size: SizeSettings
   shape: ShapeSettings
@@ -263,10 +288,69 @@ export interface BoundsMm {
   z: number
 }
 
-export function cleanupOf(s: Settings, side: Side): Cleanup {
+/** An image in the UI (#74): 'a' is the base, else an added image's id; 'b' is
+ *  kept as a name for the first added image. */
+export type ImageKey = string
+
+/** Where `id` goes in the layer list when dropped above row `over` ('a' is the base's row, just above it is
+ *  index 0), or null when it would not move. The list is back to front; the rows show it front first. */
+export function dropIndex(order: string[], id: string, over: string): number | null {
+  const from = order.indexOf(id)
+  if (from < 0) return null
+  const j = over === 'a' ? -1 : order.indexOf(over)
+  if (over !== 'a' && j < 0) return null
+  // Above row j is just in front of it: j + 1 in the list, one less once `id` is taken out from below.
+  const to = from <= j ? j : j + 1
+  return to === from ? null : to
+}
+
+/** An added image's letter, from its id (#79): L1 is B, L2 is C, …, so moving a
+ *  layer never renames it. A is the base's. */
+export function letterOfId(id: string): string {
+  const n = /^L(\d+)$/.exec(id)
+  return n && Number(n[1]) <= 25 ? String.fromCharCode(65 + Number(n[1])) : '?'
+}
+
+/** The added image `key` names: 'b' is the first, else by id. */
+export function layerOf(s: Settings, key: ImageKey): AddedImage | undefined {
+  return key === 'b' ? s.added[0] : s.added.find((e) => e.id === key)
+}
+
+export function cleanupOf(s: Settings, side: ImageKey): Cleanup {
   return side === 'a'
-    ? { contrast: s.contrast, noise: s.noise, sharpen: s.sharpen, regions: s.regions, smoothing: s.smoothing, straighten: s.straighten, detail: s.detail, lineWidth: s.lineWidth, transparent: s.transparent, backgroundOnly: s.backgroundOnly }
-    : s.secondary.cleanup
+    ? { contrast: s.contrast, noise: s.noise, noiseMethod: s.noiseMethod, sharpen: s.sharpen, regions: s.regions, smoothing: s.smoothing, straighten: s.straighten, detail: s.detail, lineWidth: s.lineWidth, transparent: s.transparent, backgroundOnly: s.backgroundOnly }
+    : (layerOf(s, side) ?? DEFAULT_ADDED).cleanup
+}
+
+/** Added image `i`, or the defaults while there is none. */
+export function addedOf(s: Settings, i = 0): AddedImage {
+  return s.added[i] ?? DEFAULT_ADDED
+}
+
+/** A layer id not in `taken` (#74): the lowest free `L<n>`. */
+export function newLayerId(taken: Iterable<string>): string {
+  const used = new Set(taken)
+  for (let n = 1; ; n++) if (!used.has(`L${n}`)) return `L${n}`
+}
+
+/** Each added image's placement as asked, with one back face (#74): a 'back'
+ *  after the first is merged. */
+export function askedPlacements(s: Settings): Placement[] {
+  let back = false
+  return s.added.map((e) => {
+    if (e.placement !== 'back') return e.placement
+    if (back) return 'merge'
+    back = true
+    return 'back'
+  })
+}
+
+/** The added list with entry `i` patched; the same list when nothing changes
+ *  (or there is no entry `i`), so a no-op patch is no edit (#96). */
+export function withAdded(s: Settings, i: number, patch: Partial<AddedImage>): AddedImage[] {
+  const e = s.added[i]
+  if (!e || Object.entries(patch).every(([k, v]) => e[k as keyof AddedImage] === v)) return s.added
+  return s.added.map((x, j) => (j === i ? { ...x, ...patch } : x))
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -278,19 +362,14 @@ export const DEFAULT_SETTINGS: Settings = {
   mergeDE: 8,
   contrast: 0,
   noise: 0,
+  noiseMethod: 'bilateral',
   sharpen: 0,
   regions: 0,
   smoothing: 50,
   straighten: 0,
   detail: 50,
   lineWidth: 0,
-  secondary: {
-    placement: 'merge',
-    mirror: 'horizontal',
-    mergeOpacity: 100,
-    transform: IDENTITY_TRANSFORM,
-    cleanup: DEFAULT_CLEANUP,
-  },
+  added: [],
   depth: { enabled: false, baseThickness: 0.48, layerHeight: 0.08, order: [], bandLayers: [] },
   size: { widthMm: 80, heightMm: 50, linked: true, slabMm: 2.4 },
   shape: {

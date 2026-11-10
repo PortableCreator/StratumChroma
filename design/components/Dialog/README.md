@@ -8,9 +8,9 @@ A question the app must have answered before it goes on (#70): unsaved changes, 
   - `sp-dialog-foot`: the buttons, right-aligned, the primary last (as the tour's Next).
 
 ## Behaviour
-- Focus moves to the primary button when it opens, stays inside it (Tab and Shift+Tab cycle its buttons), and goes back where it was afterwards.
+- Focus moves to the primary button when it opens, stays inside it (Tab and Shift+Tab cycle its buttons; a click on the scrim or the dialog's text does not move it, and focus that reaches the app behind is pulled back, #93), and goes back where it was afterwards.
 - Esc is Cancel. Enter presses the focused button.
-- One at a time; the caller awaits the answer.
+- One at a time; the caller awaits the answer. A question asked while one is open is answered Cancel at once (#93), so the first caller still gets its answer.
 
 ## Copy
 **Unsaved changes** (New project, Open project, a recent project, closing the window):

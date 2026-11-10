@@ -41,7 +41,7 @@ function createWindow(): void {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
       nodeIntegration: false,
-      sandbox: false,
+      sandbox: true,
     },
   })
 
@@ -62,9 +62,18 @@ function createWindow(): void {
   // Unsaved changes: the renderer asks in its own dialog (#70) and closes
   // the window itself once the answer allows it.
   mainWindow.on('close', (e) => {
-    if (closing || !dirty) return
+    if (closing || !dirty || rendererLost) return
     e.preventDefault()
     mainWindow?.webContents.send('app:closeRequested')
+    void askIfHung()
+  })
+
+  // With its renderer gone, nothing can answer the question above (#98).
+  mainWindow.webContents.on('render-process-gone', () => {
+    rendererLost = true
+  })
+  mainWindow.webContents.on('did-finish-load', () => {
+    rendererLost = false
   })
 
   mainWindow.on('closed', () => {
@@ -75,9 +84,52 @@ function createWindow(): void {
 /** The renderer's unsaved-changes flag, and a close it has allowed. */
 let dirty = false
 let closing = false
+/** The renderer crashed, or its tree did (`rendererFailed`), until the next load. */
+let rendererLost = false
+let askingWhileHung = false
 ipcMain.on('app:dirty', (_e, value: boolean) => {
   dirty = value
 })
+ipcMain.on('app:rendererFailed', () => {
+  rendererLost = true
+})
+
+/** How long a renderer gets to answer a close. */
+const CLOSE_PING_MS = 3000
+
+/**
+ * The themed dialog can't draw in a stuck renderer, so that one gets a native
+ * question. A ping, since 'unresponsive' needs input on the page and a click
+ * on the close button isn't any.
+ */
+async function askIfHung(): Promise<void> {
+  if (askingWhileHung || !mainWindow) return
+  askingWhileHung = true
+  const answered = await Promise.race([
+    mainWindow.webContents.executeJavaScript('1').then(
+      () => true,
+      () => true,
+    ),
+    new Promise<boolean>((resolve) => setTimeout(() => resolve(false), CLOSE_PING_MS)),
+  ])
+  if (answered || !mainWindow) {
+    askingWhileHung = false
+    return
+  }
+  const { response } = await dialog.showMessageBox(mainWindow, {
+    type: 'warning',
+    title: 'StratumChroma',
+    message: "StratumChroma isn't responding.",
+    detail: 'Close it now and lose your unsaved changes, or keep waiting?',
+    buttons: ['Keep waiting', 'Close without saving'],
+    defaultId: 0,
+    cancelId: 0,
+  })
+  askingWhileHung = false
+  if (response !== 1) return
+  closing = true
+  mainWindow?.close()
+}
 ipcMain.on('app:close', () => {
   closing = true
   mainWindow?.close()
@@ -109,14 +161,6 @@ ipcMain.handle('dialog:openImage', async (): Promise<PickedFile | null> => {
   })
   if (result.canceled || result.filePaths.length === 0) return null
   return readPicked(result.filePaths[0])
-})
-
-ipcMain.handle('file:read', async (_e, filePath: string): Promise<PickedFile | null> => {
-  try {
-    return await readPicked(filePath)
-  } catch {
-    return null
-  }
 })
 
 async function readPicked(filePath: string): Promise<PickedFile> {
@@ -152,7 +196,7 @@ ipcMain.handle(
     entries.sort((a, b) => (a.path === '[Content_Types].xml' ? -1 : b.path === '[Content_Types].xml' ? 1 : 0))
 
     await writeFile(result.filePath, makeZip(entries))
-    return { saved: true, path: result.filePath }
+    return { saved: true, path: grant(result.filePath) }
   },
 )
 
@@ -171,7 +215,7 @@ ipcMain.handle(
     if (result.canceled || !result.filePath) return { saved: false }
 
     await writeFile(result.filePath, Buffer.from(req.buffer))
-    return { saved: true, path: result.filePath }
+    return { saved: true, path: grant(result.filePath) }
   },
 )
 
@@ -186,7 +230,7 @@ ipcMain.handle(
     })
     if (result.canceled || !result.filePath) return { saved: false }
     await writeFile(result.filePath, req.text, 'utf8')
-    return { saved: true, path: result.filePath }
+    return { saved: true, path: grant(result.filePath) }
   },
 )
 
@@ -204,13 +248,31 @@ ipcMain.handle(
     const dir = result.filePaths[0]
     // Names come from the renderer; keep each one a plain file in that folder.
     for (const f of req.files) await writeFile(path.join(dir, path.basename(f.name)), f.text, 'utf8')
-    return { saved: true, path: path.join(dir, path.basename(req.files[0].name)) }
+    return { saved: true, path: grant(path.join(dir, path.basename(req.files[0].name))) }
   },
 )
 
 ipcMain.handle('shell:showItem', (_e, filePath: string) => {
-  shell.showItemInFolder(filePath)
+  if (isGranted(filePath)) shell.showItemInFolder(filePath)
 })
+
+// --- Paths the renderer may name (#99) --------------------------------------
+// The renderer only gets paths back from main: the dialogs, a save, the recent
+// list. A path it names (open a recent project, save over the open one, show a
+// saved file) must be one of those, so a compromised page can't read or write
+// anything else.
+
+const granted = new Set<string>()
+const pathKey = (p: string) => path.resolve(p).toLowerCase()
+
+function grant(filePath: string): string {
+  granted.add(pathKey(filePath))
+  return filePath
+}
+
+function isGranted(filePath: unknown): filePath is string {
+  return typeof filePath === 'string' && granted.has(pathKey(filePath))
+}
 
 // --- Projects -------------------------------------------------------------
 // A project is one self-contained .scproj file (JSON with both images
@@ -233,7 +295,8 @@ const recentFile = () => path.join(app.getPath('userData'), 'recent.json')
 async function readRecent(): Promise<RecentProject[]> {
   try {
     const list = JSON.parse(await readFile(recentFile(), 'utf8'))
-    return Array.isArray(list) ? list.filter((r) => typeof r?.path === 'string') : []
+    // Main's own file, so its entries are paths the user opened or saved.
+    return Array.isArray(list) ? list.filter((r) => typeof r?.path === 'string').map((r) => (grant(r.path), r)) : []
   } catch {
     return []
   }
@@ -253,7 +316,8 @@ ipcMain.handle(
     _e,
     req: { path: string | null; suggestedName: string; text: string; thumb?: string },
   ): Promise<{ saved: boolean; path?: string }> => {
-    let target = req.path
+    // Save over a path main handed out, or ask: never a path the page made up.
+    let target = req.path !== null && isGranted(req.path) ? req.path : null
     if (!target) {
       if (!mainWindow) return { saved: false }
       const picked = await dialog.showSaveDialog(mainWindow, {
@@ -267,14 +331,14 @@ ipcMain.handle(
     await writeFile(target, req.text, 'utf8')
     // Named after the file it was saved as, which is what the app shows too.
     await remember({ path: target, name: path.parse(target).name, savedAt: Date.now(), thumb: req.thumb })
-    return { saved: true, path: target }
+    return { saved: true, path: grant(target) }
   },
 )
 
 async function openProjectAt(filePath: string): Promise<{ path: string; text: string } | { error: string }> {
   try {
     const text = await readFile(filePath, 'utf8')
-    return { path: filePath, text }
+    return { path: grant(filePath), text }
   } catch {
     // Gone or unreadable: drop it from the recent list so it stops offering.
     const list = (await readRecent()).filter((r) => r.path !== filePath)
@@ -294,10 +358,14 @@ ipcMain.handle('project:open', async () => {
   return openProjectAt(picked.filePaths[0])
 })
 
-ipcMain.handle('project:openPath', (_e, filePath: string) => openProjectAt(filePath))
+ipcMain.handle('project:openPath', async (_e, filePath: unknown) => {
+  await readRecent() // the recent list is what offers these paths
+  if (!isGranted(filePath)) return { error: "Couldn't open that project. Open it with Open project instead." }
+  return openProjectAt(filePath)
+})
 
 /** Called by the renderer once a project parsed, so only valid files are listed. */
-ipcMain.handle('project:remember', (_e, entry: RecentProject) => remember(entry))
+ipcMain.handle('project:remember', async (_e, entry: RecentProject) => (isGranted(entry?.path) ? remember(entry) : readRecent()))
 
 ipcMain.handle('window:isMaximized',() => mainWindow?.isMaximized() ?? false)
 

@@ -2,6 +2,37 @@
 
 Newest first. Each merged pull request adds its user-facing change under the unreleased version; the release review dates it and copies the list into the release notes.
 
+## Unreleased
+
+## 0.4.0 (2026-11-10)
+
+- Ticking or unticking Background only now clears that image's transparent colors, so they are picked again for the new mode; colors chosen under one mode cleared different areas under the other. Other images keep theirs, and Undo brings both back (#145).
+- Small details drawn in two shades are no longer erased by Detail when they are big enough together: the hole in the "e" of a logo with a shadow inside it, a thin outline around small text, or a letter's anti-aliased edge. They now print in one color, the larger shade. Small holes inside letters (the counters of A, B or R in small text) are kept too, down to a fifth of the size Detail removes (0.1 mm² at the default), in the color that shows through rather than the shade along the letter's edge. A speck on the background or on an edge between two colors still goes as before (#140).
+- The image rows are layers, front first, with A always at the bottom: with three or more images, drag a row by its grip or press Alt+Up / Alt+Down to move it, or use Bring to front / Send to back in its settings. The one in front wins where images overlap. A move can be undone, keeps the colors, and is saved with the project. Each image keeps its letter when it moves (#79).
+- A project can hold up to eight images: Add image or a drop adds C, D and so on, up to H, each a layer over A with its own row, Image settings and placement. Any one of them can go on the back face (choosing it moves the image already there to the front), and dragging one snaps to the edges of every other image on the same face. Placing an image raises Max colors to fit its colors too, and an image's Transparent colors list shows only its own colors, with the cleared parts shown on its row (#74).
+- Noise reduction has a choice of method under its slider: Bilateral, the default and the same as before, evens out soft noise and grain; Guided does the same with no halo along edges and keeps small text better at high strength; Median removes specks and scan dust and keeps edges straight. The slider stays the strength; each image keeps its own choice, and older projects open as Bilateral (#142).
+- Dragging Noise reduction, Sharpen, Local contrast or Flatten shading no longer uses more and more memory: on a large image a few sweeps could reach gigabytes. Only the last two values per image are kept, so stepping back to the previous value is still instant (#90).
+- Dropping an image on a project that already has two no longer silently replaces image B (its settings and placement were lost, past Undo); the app now says it wasn't added. Dropping several files adds them in order and names any that weren't (#74).
+- Projects are saved in a new format, ready for more than one added image. Older projects open as before; an older version of the app says a project saved by this one needs an update, instead of opening it without image B (#74).
+- Every change on a large image is quicker (a Detail step on a 2000 px image: about 0.4 s, from 0.65 s): the Result pane is now drawn only as sharp as it is shown on screen, and redrawn sharper if the window grows. Saved files are unchanged (#118).
+- A newly loaded image shows up about twice as fast: the number of colors is worked out alongside the first picture instead of before it, and Max colors updates once that picture is complete (#118).
+- The ? in the title bar is now Settings (a gear), with the app's settings and help: Image processing chooses how many cores Noise reduction and Sharpen may use (Off, Balanced, the default, or Fast) and says how much memory each costs; it is remembered and applies at once. Take the tour is there too (#123).
+- Noise reduction runs on the graphics card when there is one, so its steps on a large image take about as long as any other change, at any level (a 2000 px image at Noise 100: about 0.9 s, from 2–4 s). Without a usable graphics card it runs on the processor as before (#127).
+- Very small images (under 32 px, such as pixel icons) no longer get extra in-between colors along their edges: a 16 px three-color image gave seven colors (#104).
+- Moving a slider no longer makes a note appear or vanish and push the other sliders around. Those explanations are now behind a small help button next to the slider's name, shown on hover or keyboard focus (#120).
+- Generate (and Render model) no longer greys out after every change: it stays clickable while the image updates and uses the latest settings (#119).
+- Noise reduction and Sharpen now use several processor cores on large images, so their steps are up to about 40% faster; the result is exactly the same (#118).
+- Changes show sooner on large images: the result appears at the Mesh grid's resolution first and sharpens a moment later. Dragging a slider now waits until it stops moving, and letting go updates at once, so the image isn't recomputed for every step of the drag (#118).
+- A project saved by 0.2 whose image A had transparent padding now opens with image B where it was on the art; it could open smaller and shifted (#97).
+- With a Shape, a line that Minimum line width thickens onto the base color now shows thickened in the Result pane too, as it prints; only the model and SVG had it (#89).
+- Exported 3MF files now always name the app version that made them; a release could label them with the previous one (#95).
+- Saved SVGs now come out at exactly the Width and Height shown; an image could render a few hundredths of a mm narrow (#94).
+- Clicking the option that is already selected (SVG / 3D model, Cover / Contain) no longer redoes the image, adds an Undo step or marks the project unsaved (#96).
+- Selecting the other image right after moving one no longer leaves the moved image's Result pane blank (#92).
+- While "Save changes?" is open, clicking beside it no longer lets Tab, Esc, Ctrl+Z or Ctrl+S reach the app behind it, and pressing the close button twice no longer leaves a question that never finishes (#93).
+- A damaged or hand-edited project file no longer leaves a white window: every setting is checked when it opens, and a bad one falls back to its default. If the window ever fails to draw, it now says so and offers Reload (#91).
+- The window can always be closed: with unsaved changes, a crash no longer leaves it stuck until Task Manager, and if the app stops responding, closing it asks whether to keep waiting or close without saving (#98).
+
 ## 0.3.0 (2026-10-30)
 
 - Models with small holes no longer get open edges that slicers offer to repair: a face next to two holes lined up diagonally is now closed (#88).
