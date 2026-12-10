@@ -5,7 +5,10 @@ reduces a picture to a few flat colors, then either traces one SVG group per
 color for a slicer to lay onto a model, or builds one mesh body per color and
 exports a 3MF a multi-material slicer can print directly.
 
-Windows desktop, Electron + React + three.js.
+Windows and Linux desktop. From 0.5.0 the app is Java 27 + JavaFX 27 (`java/`);
+the Electron + React + three.js build it replaces (0.4.x, `electron/` and
+`src/`) stays in the repository until the Java build is out on the Microsoft
+Store. macOS follows in 0.6.0 (#200).
 
 ![The four-column workbench](docs/screenshot.png)
 
@@ -49,9 +52,9 @@ it; and the **3D model**.
   for the front half to end up overhanging empty space.
 - **Placing the second image** — it is added to the image preview only, and
   joins the model and the palette once placed: merged onto the front face, or
-  on the back face with its own mirror. Move, scale and rotate it on the model itself in
-  the 3D view: drags are cast onto the face, so they read in exact
-  millimetres. An image that is the base's mirrored outline (with its own
+  on the back face with its own mirror. Move, scale and rotate it with the
+  placement box on its Result pane, or type the position in millimetres; drags
+  snap to the face's edges and centre and to the other images. An image that is the base's mirrored outline (with its own
   transparency) is recognised as the reverse side, goes to the back, and stays
   locked in register.
 - **SVG for your slicer** — the default output: a color-separated SVG, one
@@ -85,7 +88,50 @@ it; and the **3D model**.
 - **Export** — 3MF with one body and one base material per color. Binary STL
   is there too, for a quick slicer sanity check.
 
-## Running it
+## Downloads
+
+| OS | Package | Where |
+|---|---|---|
+| Windows | MSIX | the Microsoft Store |
+| Linux | `.deb` (Debian, Ubuntu), `.rpm` (Fedora, openSUSE), `.AppImage` (any distribution, no install) | GitHub Releases |
+| macOS | signed `.dmg` | from 0.6.0 (#200) |
+
+The MSIX, deb and rpm register `.scproj` projects, so they open by double-click.
+The AppImage runs without installing, so it registers nothing unless a tool
+such as AppImageLauncher integrates it.
+
+## Running the Java app (0.5.0)
+
+Needs JDK 27 with the JavaFX 27 jmods and SDK, and OpenCV 5.0's Java build
+(`opencv-500.jar` and its native library): the Windows release's `build/java`,
+or `java/opencv/build-linux.sh` on Linux. Set `JAVA_HOME` to the JDK and
+`OPENCV_JAVA_DIR` to that OpenCV folder.
+
+```sh
+cd java
+./gradlew test                  # the golden suite (Electron's verify calls, replayed) and unit tests
+./gradlew :chroma-app:run       # the app
+chroma-app/package.sh           # a self-contained app image: jlink runtime + jpackage
+TYPE=deb chroma-app/package.sh  # or rpm, appimage on Linux; msi on Windows
+chroma-app/package-msix.sh      # the Store's MSIX (Windows SDK)
+```
+
+`TOOLS` points `package.sh` at the folder with `jdk-27*`, `javafx-jmods-27*`
+and `javafx-sdk-27*`. jpackage cannot
+cross-build, so each OS makes its own packages. The packaged app checks itself
+against Electron 0.4.0's release checks with `StratumChroma --regress <outdir>
+ChessKids.png Icon.jpg image_f767ce15.jpg` (34 checks).
+
+`java/linux-check.sh` runs the whole Linux check in a throwaway Ubuntu 24.04
+container (Docker): it builds OpenCV, runs the tests, makes the deb, rpm and
+AppImage, installs the deb and runs `--regress` on it and on the AppImage. How
+to run it is at its top; with `NEXUS_URL` set, its downloads go through that
+Nexus proxy.
+
+Issue numbers (#200) in the docs, the changelog and the commit messages refer
+to the project's own tracker, not to GitHub's.
+
+## Running the Electron app (0.4.x, until it is retired)
 
 Needs **Node 20 or newer** — Vite 6 and Electron 33 both refuse older
 runtimes.
@@ -104,6 +150,19 @@ postinstall script: `npm install-scripts approve electron esbuild`, then
 `node node_modules/electron/install.js`.
 
 ## How it is put together
+
+The Java app (`java/`, Gradle):
+
+```
+chroma-core           the pipeline, ported line for line from src/core; OpenCV 5.0 through its Java bindings
+chroma-services       the app state (runs, undo, unsaved changes, exports), decoding, dialogs, preferences
+chroma-app            the JavaFX window, the --regress checks, package.sh / package-msix.sh, icons/
+golden/               fixtures recorded from Electron's verify run (npm run golden), replayed by GoldenTest
+opencv/               OpenCV 5.0 with Java built from source for Linux (and macOS, #200)
+linux-check.sh        the Linux build, tests and packages in a container; what CI's linux job runs
+```
+
+The Electron app it replaces:
 
 ```
 electron/main.ts      frameless window (native caption buttons), dialogs, file IO

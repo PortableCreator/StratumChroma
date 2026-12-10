@@ -16,11 +16,14 @@ A short guided tour (#62): one step at a time, a dimmed window with a cut-out ov
 - Finishing or skipping is remembered (`localStorage`, in the app's userData), so the tour does not come back until **Take the tour** starts it.
 
 ## Copy
-1. **Add an image.** Click Add image, or drop a PNG, JPG or WebP anywhere on the window. A project holds two images, A and B.
-2. **Original and Result.** Each image shows what you loaded and what will print. Drag the box on the Result to move, scale or rotate it: it snaps to the center and edges (hold Alt to place freely). Edit opens the image's own clean-up.
-3. **Colors.** Max colors is the most filaments the print uses. It is set from the image when you load it: the sample has 11 colors, so it starts at 11. Merge similar joins near shades, so noise does not take a filament.
-4. **The palette.** One row per color and filament. × removes a color, the drop makes it transparent, and the eyedropper copies an exact color from the image; colors set to the same hex become one.
-5. **Image settings.** Edit holds the clean-up sliders and Transparent colors. Background only clears a transparent color only where it reaches the image's edge, so pick a transparent color first.
-6. **Shape.** A shape is a solid base in its own color, with an optional ring hole. Image A then sits on it and moves like image B.
-7. **Make it.** Choose SVG or 3D model, then Generate: the preview opens on the right with Save. With the model open the button reads Render model.
-8. **Undo and projects.** Undo and Redo are here (Ctrl+Z, Ctrl+Y). Save project keeps both images and every setting in one .scproj file; recent projects are in the Projects rail.
+The #150 layout (the JavaFX app). Each step's target is in brackets.
+1. **Add an image.** [Add image, in the Layers header] Click Add image, or drop a PNG, JPG or WebP anywhere on the window; pick several at once. A is the base, and B, C and the rest are layers over it.
+2. **Layers.** [the layer list] Front first, with A locked at the bottom. The eye places or hides a layer, the grip reorders it, and the bar below brings it to the front, makes it primary or removes it.
+3. **The face.** [Model preview, row 1] The whole face as it will print. Drag the selected layer's box to move it, a corner to scale it and the top handle to rotate it; it snaps to the center and edges (hold Alt to place freely).
+4. **Colors.** [Max colors] Max colors is the most filaments the print uses. It is set from the image when you load it: the sample has 11 colors, so it starts at 11. Merge similar joins near shades, so noise does not take a filament.
+5. **The palette.** [the palette] One row per color and filament. × removes a color, the struck square makes it transparent, and the eyedropper copies an exact color from the image; colors set to the same hex become one.
+6. **Properties.** [Properties] The selected layer's placement, transform, clean-up and Transparent colors. Background only clears a transparent color only where it reaches the image's edge, so pick a transparent color first.
+7. **Make it.** [the face's bottom bar] Choose SVG or 3D model, then Generate SVG or Render model; Save is on the output below.
+8. **Undo and projects.** [Undo and Redo] Undo and Redo are here (Ctrl+Z, Ctrl+Y). Save project (Ctrl+S) keeps every image and setting in one .scproj file; recent projects are in the Projects rail.
+
+The Electron app (frozen) keeps the four-column copy it shipped with.

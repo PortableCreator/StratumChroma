@@ -1,0 +1,33 @@
+// CI only (linux-check.sh copies it into ~/.gradle/init.d/ when NEXUS_URL is set): every Maven download goes
+// through that Nexus, whose proxies keep what they fetched.
+// NEXUS is the server (http://host:port); NEXUS_USER / NEXUS_PASSWORD its read login (unset: anonymous).
+def nexus = System.getenv('NEXUS')?.trim()
+if (nexus) {
+    def user = System.getenv('NEXUS_USER')
+    def addNexus = { repos, String name ->
+        repos.maven {
+            it.name = "nexus-$name"
+            url = "$nexus/repository/$name"
+            allowInsecureProtocol = nexus.startsWith('http://')  // a Nexus on plain http
+            if (user) {
+                credentials { username = user; password = System.getenv('NEXUS_PASSWORD') }
+                authentication { basic(BasicAuthentication) }  // sent at once: Nexus 401s anonymous reads otherwise
+            }
+        }
+    }
+    settingsEvaluated { settings ->
+        def plugins = settings.pluginManagement.repositories
+        plugins.clear()
+        // maven-public first: a plugin's own dependencies are on Maven Central, and a failing gradle-plugins
+        // (its jars redirect to plugins-artifacts.gradle.org) then only fails what only it has.
+        addNexus(plugins, 'maven-public')
+        addNexus(plugins, 'gradle-plugins')
+    }
+    // The modules declare mavenCentral() themselves, after any beforeProject: swap it once each is configured
+    // (dependencies resolve later, at execution).
+    afterProject { p ->
+        p.repositories.removeAll { !it.name.startsWith('nexus-') }
+        addNexus(p.repositories, 'maven-public')
+    }
+    println "Maven repositories: $nexus (NEXUS)${user ? ', signed in as NEXUS_USER' : ', anonymous'}"
+}

@@ -1,0 +1,12 @@
+{
+ "$doc": "Per function, what the Java port may differ by from the recorded src/core result: maxAbsDiff per typed-array element, maxShare of the elements that may differ. Unlisted functions are exact. Loosen only with a measured reason in 'why' (#162); the pipeline-level functions stay exact, so a filter difference that moves a palette fails there.",
+ "denoise.denoise": {
+  "maxAbsDiff": 1,
+  "maxShare": 0.0001,
+  "why": "OpenCV 5.0 in Java (native) vs OpenCV.js 5.0 (WebAssembly) bilateralFilter. Measured 2026-11-10 (#163): 1 of 64 calls differs, by 1 level in 1 of 127,200 values; the rest exact. On OpenCV 4.9 it was 6 calls and Straighten's fillPoly differed too, which 5.0 matches."
+ },
+ "zip.makeZip": {
+  "as": "zip",
+  "why": "Java's zlib and Node's deflate the same data a few bytes differently (measured 2026-11-10, #163: 2,537 vs 2,542 bytes); both are valid. Compared by entries: the same names, DOS times and uncompressed bytes, in order."
+ }
+}

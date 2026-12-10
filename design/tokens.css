@@ -64,6 +64,9 @@
   --col-library:232px;
   --col-settings:288px;
   --window-min:1100px;
+  --col-rail:48px;
+  --col-layers:288px;
+  --col-image:264px;
   --font-sans:"Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
   --font-display:"Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
   --font-mono:"Cascadia Mono", Consolas, ui-monospace, monospace

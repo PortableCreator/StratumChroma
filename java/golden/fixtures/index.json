@@ -1,0 +1,202 @@
+{
+ "verifyExit": 0,
+ "maxCalls": 64,
+ "functions": {
+  "cache.recent": {
+   "recorded": 106,
+   "kept": 64
+  },
+  "color.labToRgb": {
+   "recorded": 1,
+   "kept": 1
+  },
+  "color.lightness": {
+   "recorded": 9218,
+   "kept": 64
+  },
+  "color.rgbToLab": {
+   "recorded": 2,
+   "kept": 2
+  },
+  "color.snapHex": {
+   "recorded": 3,
+   "kept": 3
+  },
+  "color.toHex": {
+   "recorded": 9,
+   "kept": 9
+  },
+  "compose.bleedEdges": {
+   "recorded": 1,
+   "kept": 1
+  },
+  "compose.fittedSize": {
+   "recorded": 2,
+   "kept": 2
+  },
+  "compose.mirrorRgba": {
+   "recorded": 1,
+   "kept": 1
+  },
+  "compose.placeImage": {
+   "recorded": 6,
+   "kept": 6
+  },
+  "denoise.denoise": {
+   "recorded": 149,
+   "kept": 64
+  },
+  "despeckle.despeckle": {
+   "recorded": 7,
+   "kept": 7
+  },
+  "mesh.buildFlatBodies": {
+   "recorded": 202,
+   "kept": 64
+  },
+  "mesh.weld": {
+   "recorded": 765,
+   "kept": 64
+  },
+  "pick.cellAt": {
+   "recorded": 3,
+   "kept": 3
+  },
+  "pick.edgeCells": {
+   "recorded": 5,
+   "kept": 5
+  },
+  "pick.loupeAt": {
+   "recorded": 2,
+   "kept": 2
+  },
+  "pick.pickOriginal": {
+   "recorded": 2,
+   "kept": 2
+  },
+  "pick.pickResult": {
+   "recorded": 6,
+   "kept": 6
+  },
+  "pick.rowOf": {
+   "recorded": 5,
+   "kept": 5
+  },
+  "pipeline.buildModel": {
+   "recorded": 2,
+   "kept": 2
+  },
+  "pipeline.isIdentity": {
+   "recorded": 2,
+   "kept": 2
+  },
+  "pipeline.placedFrom": {
+   "recorded": 2,
+   "kept": 2
+  },
+  "pipeline.runImageStage": {
+   "recorded": 200,
+   "kept": 64
+  },
+  "pipeline.runPipeline": {
+   "recorded": 167,
+   "kept": 64
+  },
+  "pipeline.suggestColors": {
+   "recorded": 7,
+   "kept": 7
+  },
+  "project.buildProject": {
+   "recorded": 17,
+   "kept": 17
+  },
+  "project.fromCanvasFace": {
+   "recorded": 6,
+   "kept": 6
+  },
+  "project.parseProject": {
+   "recorded": 49,
+   "kept": 49
+  },
+  "quantize.quantize": {
+   "recorded": 8,
+   "kept": 8
+  },
+  "regions.flattenRegions": {
+   "recorded": 3,
+   "kept": 3
+  },
+  "shapes.shapeAreaMm2": {
+   "recorded": 6,
+   "kept": 6
+  },
+  "shapes.shapeMask": {
+   "recorded": 8,
+   "kept": 8
+  },
+  "sharpen.sharpen": {
+   "recorded": 49,
+   "kept": 49
+  },
+  "sharpen.sharpenCached": {
+   "recorded": 6,
+   "kept": 6
+  },
+  "snap.boxLines": {
+   "recorded": 1,
+   "kept": 1
+  },
+  "snap.snapAngle": {
+   "recorded": 3,
+   "kept": 3
+  },
+  "snap.snapBox": {
+   "recorded": 4,
+   "kept": 4
+  },
+  "stl.writeBinaryStl": {
+   "recorded": 1,
+   "kept": 1
+  },
+  "straighten.straightenLabels": {
+   "recorded": 2,
+   "kept": 2
+  },
+  "svg.svgDocument": {
+   "recorded": 9,
+   "kept": 9
+  },
+  "svg.traceSvg": {
+   "recorded": 11,
+   "kept": 11
+  },
+  "threemf.buildPackage": {
+   "recorded": 1,
+   "kept": 1
+  },
+  "transparent.keyedClusters": {
+   "recorded": 1,
+   "kept": 1
+  },
+  "types.addedOf": {
+   "recorded": 33,
+   "kept": 33
+  },
+  "types.cleanupOf": {
+   "recorded": 2,
+   "kept": 2
+  },
+  "types.dropIndex": {
+   "recorded": 7,
+   "kept": 7
+  },
+  "types.letterOfId": {
+   "recorded": 3,
+   "kept": 3
+  },
+  "zip.makeZip": {
+   "recorded": 1,
+   "kept": 1
+  }
+ }
+}

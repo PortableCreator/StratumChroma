@@ -4,6 +4,22 @@ Newest first. Each merged pull request adds its user-facing change under the unr
 
 ## Unreleased
 
+- StratumChroma is rebuilt in Java 27 and JavaFX 27 (#159). It makes the same models and SVGs (Electron 0.4.0's release checks pass on it) with about a third of the memory: three merged images take about 300 MB instead of about 1,050 MB, and the installed app is 123 MB instead of 321 MB.
+- Linux: a deb, an rpm and an AppImage, beside the Windows Store package. The deb and rpm open `.scproj` projects by double-click (#166).
+- A new layout (#150): the project list as a rail; Layers above Model settings; the image with its Properties; and the Model preview, where images are placed with the placement box, rulers and guides, and zoomed and panned (Ctrl+wheel, Ctrl +/-/0, the zoom chip; wheel, middle drag or Space+drag pans).
+- The 3D preview orbits, pans and zooms, with Front, Back and Iso views and an axis gizmo; it says so when the computer cannot draw 3D, and the saves still work (#165, #182). A `.scproj` given on the command line opens.
+- Noise reduction has a fourth method, Non-local means (#142).
+- While a model builds, the output header sweeps and the model turns (off under reduced motion, #153). Files past the 8-image limit are named in one warning (#149).
+- 3MF exports put each part on its own filament (T1, T2, …), named with its color, and leave the slicer's printer settings alone.
+- Linux gets an AppImage as well as the deb and rpm: one file that runs on most distributions without installing (#166).
+- Resizing the window no longer marks the 3D model "Out of date." or rebuilds it with Auto-render on: only the picture is redrawn at the new size.
+- New projects start in 3D model mode, with SVG one click away; the switch reads 3D model | SVG, the default first.
+- The 3D / SVG output in the Model preview grows with the window (40% of the column), instead of staying 300 px tall.
+- The 3D preview draws the model solid: it showed the inside of each color, its far walls through gaps where the tops should be. Exports were not affected.
+- The Done / Failed notice after a save is one line in the output's foot (the whole sentence in its tooltip), so it no longer shrinks the 3D or SVG view when it appears.
+- Settings and exported 3MF files give the app's version as 0.5.0, not 0.5.0-poc.
+- Exporting no longer resizes the model and leaves unsaved changes: a size field that had focus wrote back the value it showed before the last update once the save dialog took the focus.
+
 ## 0.4.0 (2026-11-10)
 
 - Ticking or unticking Background only now clears that image's transparent colors, so they are picked again for the new mode; colors chosen under one mode cleared different areas under the other. Other images keep theirs, and Undo brings both back (#145).

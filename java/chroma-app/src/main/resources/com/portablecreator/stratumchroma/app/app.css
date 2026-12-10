@@ -1,0 +1,181 @@
+/* The JavaFX app's own layout styles (#164). Colors and type come from tokens.css, which is generated
+   from design/tokens.json: nothing here introduces a value of its own (design/README.md). */
+
+.app {
+    -fx-background-color: -bg-000;
+    -fx-font-size: 13px;
+}
+.label, .check-box, .button, .toggle-button { -fx-text-fill: -ink; }
+.muted, .check-box.muted { -fx-text-fill: -ink-muted; }
+
+/* Title bar and rail */
+.title-bar { -fx-padding: 0 0 0 12px; -fx-background-color: -bg-000; -fx-border-color: transparent transparent -line transparent; }
+.rail { -fx-background-color: -bg-000; -fx-border-color: transparent -line transparent transparent; }
+
+/* Columns */
+.column { -fx-background-color: -bg-100; }
+.border-right { -fx-border-color: transparent -line transparent transparent; }
+.border-left { -fx-border-color: transparent transparent transparent -line; }
+.column-header, .action-bar, .layer-list { -fx-border-color: transparent transparent -line transparent; }
+.column-header.border-top { -fx-border-color: -line transparent -line transparent; }
+.column-scroll, .column-scroll > .viewport, .column-scroll:focused { -fx-background-color: transparent; -fx-background: transparent; -fx-padding: 0; -fx-background-insets: 0; -fx-border-width: 0; }
+.preview { -fx-background-color: -bg-000; }
+
+/* Controls (Button README: 28px, radius-md) */
+.button, .toggle-button {
+    -fx-background-color: -bg-200;
+    -fx-border-color: -line;
+    -fx-border-radius: 4px;
+    -fx-background-radius: 4px;
+    -fx-padding: 0 12px;
+    -fx-min-height: 28px;
+    -fx-pref-height: 28px;
+    -fx-graphic-text-gap: 6px;
+}
+.button:hover, .toggle-button:hover { -fx-background-color: -bg-300; }
+.button:focused, .toggle-button:focused { -fx-border-color: -focus; -fx-border-width: 2px; }
+.button.primary { -fx-background-color: -side-a; -fx-border-color: -side-a; -fx-text-fill: -on-side-a; }
+.button.primary .icon { -fx-stroke: -on-side-a; }
+.icon-button { -fx-background-color: transparent; -fx-border-color: transparent; -fx-padding: 0; -fx-min-width: 28px; -fx-pref-width: 28px; }
+.icon-button:hover { -fx-background-color: -bg-300; }
+.icon { -fx-fill: transparent; -fx-stroke: -ink; -fx-stroke-width: 1.5; }
+.button:disabled { -fx-opacity: 0.45; }
+
+/* SegmentedControl */
+.segmented { -fx-padding: 2px; -fx-border-color: -line; -fx-border-radius: 4px; -fx-background-radius: 4px; }
+.segmented.wide { -fx-background-color: -bg-000; }
+.segmented .toggle-button { -fx-background-color: transparent; -fx-border-color: transparent; -fx-text-fill: -ink-muted; -fx-min-height: 22px; -fx-pref-height: 22px; }
+.segmented .toggle-button:selected { -fx-background-color: -bg-300; -fx-text-fill: -ink; }
+
+/* Model preview */
+.viewport { -fx-border-color: -line; -fx-border-radius: 8px; -fx-background-radius: 8px; }
+.ruler { -fx-background-color: -bg-100; -fx-border-color: transparent -line -line transparent; }
+.face-bar { -fx-background-color: -bg-100; -fx-border-color: -line transparent transparent transparent; }
+.output { -fx-background-color: -bg-100; -fx-border-color: -line; -fx-border-radius: 8px; -fx-background-radius: 8px; }
+.row-header { -fx-border-color: transparent transparent -line transparent; }
+.render-sweep { -fx-background-color: -side-a; }
+.canvas { -fx-background-color: -canvas; -fx-background-radius: 0 0 8px 8px; }
+
+.tooltip { -fx-background-color: -bg-200; -fx-text-fill: -ink; -fx-font-size: 12px; }
+
+/* Layers (LayerPanel README) */
+.layer-row { -fx-cursor: hand; }
+.layer-row:hover { -fx-background-color: -bg-300; }
+.layer-row.selected { -fx-background-color: -side-b-soft; -fx-border-color: transparent transparent transparent -side-b; -fx-border-width: 0 0 0 2px; }
+.layer-row.selected-a { -fx-background-color: -side-a-soft; -fx-border-color: transparent transparent transparent -side-a; -fx-border-width: 0 0 0 2px; }
+.layer-row.base-row { -fx-border-color: -line transparent transparent transparent; -fx-border-width: 1px 0 0 0; }
+.layer-row.base-row.selected-a { -fx-border-color: -line transparent transparent -side-a; -fx-border-width: 1px 0 0 2px; }
+.thumb { -fx-background-color: -canvas; -fx-border-color: -line; -fx-border-radius: 2px; }
+.badge { -fx-font-family: "Cascadia Mono"; -fx-font-size: 10px; -fx-font-weight: 700; -fx-min-width: 16px; -fx-min-height: 16px; -fx-alignment: center; -fx-background-radius: 2px; }
+.badge-a { -fx-background-color: -side-a; -fx-text-fill: -on-side-a; }
+.badge-b { -fx-background-color: -side-b; -fx-text-fill: -on-side-b; }
+.badge-n { -fx-background-color: -line-strong; -fx-text-fill: -bg-000; }
+.chip { -fx-padding: 2px 8px; -fx-background-color: -side-b-soft; -fx-background-radius: 4px; }
+
+/* Model settings */
+.swatches { -fx-background-color: -bg-000; -fx-border-color: -line; -fx-border-radius: 4px; }
+.swatch-row { -fx-border-color: transparent transparent -bg-200 transparent; }
+.chip-swatch { -fx-border-color: -line-strong; -fx-border-radius: 2px; -fx-background-radius: 2px; }
+.slot { -fx-border-color: -line-strong; -fx-border-radius: 2px; -fx-padding: 0 4px; }
+.overlay { -fx-background-color: -bg-100; -fx-border-color: -line; -fx-border-radius: 4px; -fx-padding: 1px 6px; }
+
+/* Controls (Slider, NumberField READMEs) */
+.slider .track { -fx-background-color: -bg-300; -fx-background-radius: 2px; -fx-pref-height: 4px; }
+.slider .thumb { -fx-background-color: -side-a; -fx-background-radius: 8px; -fx-pref-width: 16px; -fx-pref-height: 16px; -fx-border-color: -bg-100; -fx-border-width: 3px; -fx-border-radius: 8px; }
+.text-field, .choice-box { -fx-background-color: -bg-000; -fx-border-color: -line; -fx-border-radius: 4px; -fx-background-radius: 4px; -fx-text-fill: -ink; -fx-min-height: 28px; }
+.choice-box .label { -fx-text-fill: -ink; }
+.check-box .box { -fx-background-color: -bg-200; -fx-border-color: -line-strong; -fx-border-radius: 2px; -fx-background-radius: 2px; }
+.check-box:selected .mark { -fx-background-color: -ink; }
+.segmented.mode .toggle-button:selected { -fx-background-color: -side-a; -fx-text-fill: -on-side-a; }
+.context-menu, .menu-item { -fx-background-color: -bg-200; }
+.menu-item .label { -fx-text-fill: -ink; }
+
+/* Scroll bars: thin, on the column surface */
+.scroll-bar { -fx-background-color: transparent; -fx-pref-width: 8px; }
+.scroll-bar .track, .scroll-bar .track-background { -fx-background-color: transparent; }
+.scroll-bar .thumb { -fx-background-color: -bg-300; -fx-background-radius: 4px; }
+.scroll-bar .thumb:hover { -fx-background-color: -line-strong; }
+.scroll-bar .increment-button, .scroll-bar .decrement-button { -fx-pref-height: 0; -fx-padding: 0; }
+.scroll-bar .increment-arrow, .scroll-bar .decrement-arrow { -fx-shape: ""; -fx-padding: 0; }
+
+/* #164 3c: Layers, Image, Properties, the face (design/components, bundle.css .sp-gizmo / .sp-ruler) */
+.grip { -fx-text-fill: -ink-faint; -fx-font-size: 10px; -fx-cursor: move; -fx-padding: 0 2px 0 0; }
+.layer-row.drop { -fx-border-color: -side-b transparent transparent transparent; -fx-border-width: 2px 0 0 0; }
+.thumb.thumb-a { -fx-border-color: -side-a; }
+.thumb.thumb-b { -fx-border-color: -side-b; }
+.chip.chip-a { -fx-background-color: -side-a-soft; }
+.chip.chip-b { -fx-background-color: -side-b-soft; }
+.chip-pick { -fx-border-color: -line-strong; -fx-border-radius: 4px; -fx-background-radius: 4px; -fx-padding: 0; -fx-cursor: hand; }
+.chip-pick.chip-clear { -fx-border-color: -ink; -fx-border-width: 2px; -fx-opacity: 0.6; }
+.border-top-rule { -fx-border-color: -line transparent transparent transparent; }
+.titled-pane.cleanup > .title { -fx-background-color: transparent; -fx-padding: 4px 0; }
+.titled-pane.cleanup > .title > .text { -fx-fill: -ink; }
+.titled-pane.cleanup > .title > .arrow-button > .arrow { -fx-background-color: -ink-muted; }
+.titled-pane.cleanup > .content { -fx-background-color: transparent; -fx-border-color: transparent; -fx-padding: 8px 0 0 0; }
+.gizmo-box { -fx-fill: transparent; -fx-stroke: -side-b; -fx-stroke-width: 1; }
+.gizmo-box:focused { -fx-stroke-width: 2; }
+.gizmo-stem { -fx-stroke: -side-b; -fx-stroke-width: 1; }
+.gizmo-box.gizmo-a, .gizmo-stem.gizmo-a { -fx-stroke: -side-a; }
+.gizmo-handle { -fx-fill: -bg-100; -fx-stroke: -side-b; -fx-stroke-width: 1.5; }
+.gizmo-guide { -fx-stroke: -focus; -fx-stroke-width: 1; -fx-stroke-dash-array: 4 3; }
+.gizmo-label { -fx-fill: -ink; -fx-font-family: "Cascadia Mono"; -fx-font-size: 12px; -fx-stroke: -bg-100; -fx-stroke-width: 0.6; }
+.ruler-ticks { -fx-stroke: -ink-muted; -fx-stroke-width: 1; }
+.ruler-text { -fx-fill: -ink-muted; -fx-font-family: "Cascadia Mono"; -fx-font-size: 9px; }
+.ruler-mark { -fx-fill: -focus; }
+.ruler-guide { -fx-stroke: -focus; -fx-stroke-width: 1; }
+.ruler-value { -fx-text-fill: -ink; -fx-font-family: "Cascadia Mono"; -fx-font-size: 11px; -fx-background-color: -bg-100; -fx-border-color: -line; -fx-border-radius: 2px; -fx-padding: 0 4px; }
+
+/* #164 3d: Model settings (SwatchList, DepthStack, Shape, Size), the project list, notices, help */
+.faint { -fx-text-fill: -ink-faint; }
+.ghost.button { -fx-background-color: transparent; -fx-border-color: transparent; }
+.ghost.button:hover { -fx-background-color: -bg-300; }
+.swatch-row .swatch-drop, .swatch-row .eyedrop { -fx-opacity: 0; }
+.swatch-row:hover .swatch-drop, .swatch-row:hover .eyedrop, .swatch-row .swatch-drop:focused, .swatch-row .eyedrop:focused,
+.swatch-row .eyedrop:selected, .swatch-row .swatch-drop.shown { -fx-opacity: 1; }
+.swatch-row .swatch-drop:disabled { -fx-opacity: 0; }
+.swatch-row:hover .swatch-drop:disabled { -fx-opacity: 0.45; }
+.swatch-row.target, .swatch-row:hover { -fx-background-color: -bg-300; }
+.swatch-row .icon-button { -fx-padding: 2px; }
+.swatch-drop { -fx-padding: 2px 4px; -fx-text-fill: -ink-muted; -fx-font-size: 14px; }
+.eyedrop:selected { -fx-background-color: -bg-300; -fx-border-color: -focus; -fx-border-width: 2px; -fx-border-radius: 4px; }
+
+.chip-transparent { -fx-background-color: -bg-300, -bg-100; -fx-background-insets: 0, 4px; }
+.chip-pick.chip-on { -fx-border-color: -ink; -fx-border-width: 2px; }
+.chip-picker { -fx-color-label-visible: false; -fx-background-color: transparent; -fx-padding: 0; -fx-pref-width: 24px; -fx-pref-height: 22px; }
+.chip-picker .arrow-button { -fx-padding: 0; -fx-pref-width: 0; }
+.chip-picker .arrow-button .arrow { -fx-padding: 0; -fx-shape: null; }
+.chip-picker .color-picker-label { -fx-padding: 0; }
+.chip-picker .color-picker-label .picker-color-rect { -fx-stroke: -line-strong; -fx-width: 20px; -fx-height: 20px; }
+.help { -fx-cursor: help; -fx-padding: 0 2px; }
+.help .icon { -fx-stroke: -ink-faint; -fx-stroke-width: 1.2; -fx-scale-x: 0.85; -fx-scale-y: 0.85; }
+.help:hover .icon, .help:focused .icon { -fx-stroke: -ink; }
+.notice { -fx-background-color: -bg-200; -fx-border-color: -line; -fx-border-radius: 4px; -fx-background-radius: 4px; }
+.notice-lead { -fx-font-weight: bold; }
+.notice-success .notice-lead { -fx-text-fill: -success; }
+.notice-warning .notice-lead { -fx-text-fill: -warning; }
+.notice-danger .notice-lead { -fx-text-fill: -danger; }
+.notice .hyperlink { -fx-text-fill: -ink-muted; -fx-padding: 0; -fx-border-color: transparent; }
+.size-link:selected .icon { -fx-stroke: -focus; }
+.size-link { -fx-padding: 6px; }
+.depth-stack { -fx-border-color: -line; -fx-alignment: bottom-center; }
+.depth-row { -fx-min-height: 28px; -fx-cursor: move; -fx-border-color: transparent; -fx-border-width: 2px 0 0 0; }
+.depth-row.drop { -fx-border-color: -side-b transparent transparent transparent; }
+.step.button { -fx-padding: 0 6px; -fx-min-width: 22px; }
+.swaps { -fx-background-color: -bg-000; -fx-border-color: -line; -fx-padding: 6px 8px; -fx-border-radius: 4px; }
+/* A stylesheet outranks setters in code: color chips are not 28px buttons. */
+.button.chip-pick { -fx-min-height: 0; -fx-pref-height: 22px; -fx-max-height: 22px; -fx-min-width: 0; -fx-pref-width: 22px; -fx-max-width: 22px; }
+.button.chip-pick.chip-20 { -fx-pref-height: 20px; -fx-max-height: 20px; -fx-pref-width: 20px; -fx-max-width: 20px; }
+.swatch-bar { -fx-fill: -ink-muted; }
+
+/* #164 3d: the dialog (#70), the tour (#62) and the Settings flyout (#123) */
+.dialog-scrim { -fx-background-color: rgba(0, 0, 0, 0.5); }
+.dialog, .tour-card, .flyout { -fx-background-color: -bg-200; -fx-border-color: -line-strong; -fx-border-radius: 8px; -fx-background-radius: 8px;
+    -fx-effect: dropshadow(gaussian, rgba(0, 0, 0, 0.45), 24, 0, 0, 8); }
+.dialog-title { -fx-font-size: 16px; -fx-font-weight: 600; -fx-text-fill: -ink; }
+.tour-title { -fx-font-size: 14px; -fx-font-weight: 600; -fx-text-fill: -ink; }
+.tour-dim { -fx-fill: rgba(0, 0, 0, 0.55); -fx-stroke: transparent; }
+.tour-spot { -fx-fill: transparent; -fx-stroke: -focus; -fx-stroke-width: 2; }
+.zoom-chip { -fx-padding: 2px 8px 2px 2px; }
+.zoom-chip .ghost.button { -fx-min-height: 22px; -fx-pref-height: 22px; -fx-padding: 0 8px; }
+.face-title { -fx-background-color: -bg-100; -fx-background-radius: 2px; -fx-padding: 1px 4px; }
+.axis-label { -fx-font-family: "Cascadia Mono"; -fx-font-size: 10px; -fx-font-weight: bold; }

@@ -1,0 +1,58 @@
+/* Generated from design/tokens.json by scripts/tokens-javafx.mjs (npm run tokens:javafx). Do not edit. */
+
+.root {
+    -bg-000: #121316;
+    -bg-100: #191b1f;
+    -bg-200: #23262b;
+    -bg-300: #2d3137;
+    -canvas: #0c0d0f;
+    -checker: #1a1c20;
+    -line: #30343a;
+    -line-strong: #6a707a;
+    -ink: #eceae6;
+    -ink-muted: #a6a9ae;
+    -ink-faint: #8c9096;
+    -focus: -ink;
+    -side-a: #f5a04a;
+    -on-side-a: #1c1105;
+    -side-a-soft: #3a2913;
+    -side-b: #5cb8ec;
+    -on-side-b: #04131c;
+    -side-b-soft: #13303f;
+    -success: #5fc790;
+    -warning: #e9c650;
+    -danger: #ff7a6b;
+}
+
+.root.light {
+    -bg-000: #e7e5e1;
+    -bg-100: #f4f3f0;
+    -bg-200: #ffffff;
+    -bg-300: #e9e7e3;
+    -canvas: #d6d3ce;
+    -checker: #c9c5bf;
+    -line: #d2cec7;
+    -line-strong: #8b877f;
+    -ink: #1c1d20;
+    -ink-muted: #55585d;
+    -ink-faint: #606368;
+    -focus: -ink;
+    -side-a: #9e4a00;
+    -on-side-a: #ffffff;
+    -side-a-soft: #fbe6d0;
+    -side-b: #0b6aa3;
+    -on-side-b: #ffffff;
+    -side-b-soft: #d8ecf7;
+    -success: #1b7444;
+    -warning: #7d5d00;
+    -danger: #b42318;
+}
+
+.t-title { -fx-font-size: 20px; -fx-font-weight: 600; }
+.t-column-header { -fx-font-size: 11px; -fx-font-weight: 600; }
+.t-body { -fx-font-size: 13px; -fx-font-weight: 400; }
+.t-label { -fx-font-size: 12px; -fx-font-weight: 500; }
+.t-button { -fx-font-size: 13px; -fx-font-weight: 600; }
+.t-caption { -fx-font-size: 11px; -fx-font-weight: 400; }
+.t-value { -fx-font-size: 12px; -fx-font-weight: 400; -fx-font-family: "Cascadia Mono"; }
+.t-hex { -fx-font-size: 11px; -fx-font-weight: 400; -fx-font-family: "Cascadia Mono"; }

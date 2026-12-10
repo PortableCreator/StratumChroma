@@ -116,6 +116,42 @@ app.whenReady().then(async () => {
   console.log(
     `icon.ico written: ${ICON_SIZES.join(', ')} px, ${(ico.length / 1024).toFixed(1)} KB`,
   )
+
+  // The JavaFX app's copies, committed like sample.png below, since the Java build does not run npm: the
+  // window's icons (Stage.getIcons) in its resources, and the exe's .ico and the MSIX tiles for packaging.
+  const javaApp = path.join(__dirname, '..', 'java', 'chroma-app')
+  const javaRes = path.join(javaApp, 'src', 'main', 'resources', 'com', 'portablecreator', 'stratumchroma', 'app')
+  for (const { size, data } of images) if ([16, 32, 48, 256].includes(size)) writeFileSync(path.join(javaRes, `icon-${size}.png`), data)
+  mkdirSync(path.join(javaApp, 'icons'), { recursive: true })
+  writeFileSync(path.join(javaApp, 'icons', 'icon.ico'), ico)
+  for (const [name] of APPX_ASSETS) writeFileSync(path.join(javaApp, 'icons', `${name}.png`), readFileSync(path.join(BUILD, 'appx', `${name}.png`)))
+  // Linux takes a PNG; macOS an .icns: 'icns' and its length, then one 'ic08' entry (256 px PNG) and its length.
+  const png256 = images.find((i) => i.size === 256).data
+  writeFileSync(path.join(javaApp, 'icons', 'icon.png'), png256)
+  const icns = Buffer.alloc(16 + png256.length)
+  icns.write('icns', 0)
+  icns.writeUInt32BE(icns.length, 4)
+  icns.write('ic08', 8)
+  icns.writeUInt32BE(8 + png256.length, 12)
+  png256.copy(icns, 16)
+  writeFileSync(path.join(javaApp, 'icons', 'icon.icns'), icns)
+  console.log("the JavaFX app's icons written")
+  // The tour's sample image for the JavaFX app (#62), drawn as the Electron tour draws it: the SVG on a
+  // 512 px canvas. Committed, since the Java build does not run npm; re-run this after editing sample.svg.
+  const sampleSvg = readFileSync(path.join(__dirname, '..', 'src', 'assets', 'sample.svg'), 'utf8')
+  const sampleUrl = await win.webContents.executeJavaScript(`(async () => {
+    const img = new Image()
+    img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(${JSON.stringify(sampleSvg)})
+    await img.decode()
+    const c = document.createElement('canvas')
+    c.width = c.height = 512
+    c.getContext('2d').drawImage(img, 0, 0, 512, 512)
+    return c.toDataURL('image/png')
+  })()`)
+  const sampleOut = path.join(__dirname, '..', 'java', 'chroma-app', 'src', 'main', 'resources', 'com', 'portablecreator', 'stratumchroma', 'app', 'sample.png')
+  writeFileSync(sampleOut, Buffer.from(sampleUrl.split(',')[1], 'base64'))
+  console.log('sample.png written for the JavaFX tour')
+
   win.destroy()
   app.exit(0)
 })

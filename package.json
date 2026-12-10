@@ -10,6 +10,8 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "verify": "esbuild scripts/verify.ts --bundle --platform=node --format=esm --outfile=node_modules/.cache/verify.mjs --external:@techstark/opencv-js --log-level=warning && node node_modules/.cache/verify.mjs",
+    "golden": "node scripts/golden.mjs",
+    "tokens:javafx": "node scripts/tokens-javafx.mjs",
     "preview": "vite preview",
     "dist": "npm run icon && npm run build && electron-builder --dir",
     "dist:store": "npm run icon && npm run build && electron-builder",

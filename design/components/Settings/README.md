@@ -7,6 +7,7 @@ App settings and help (#123), from the title bar's **Settings** button (a ghost 
     - Off: "No extra cores or memory. Noise reduction still uses the graphics card when there is one." (#127 runs it on the GPU whatever this says; the setting is about CPU cores.)
     - Balanced (the default): "Noise reduction and Sharpen use 2 more cores, about 110 MB more memory."
     - Fast: "Noise reduction and Sharpen use up to 6 more cores, about 330 MB more memory."
+    The JavaFX app leaves Performance out until it has something to set: its filters run in one process with no worker pool, so the three choices would change nothing (GPU filters are #167).
   - **Help**: **Take the tour** (a default `Button`), and the version in `ink-faint` ("Version 0.3.0"). Later help pages go here.
 
 ## Behaviour
