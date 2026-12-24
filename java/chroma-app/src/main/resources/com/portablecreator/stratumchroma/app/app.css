@@ -131,7 +131,7 @@
 .ghost.button:hover { -fx-background-color: -bg-300; }
 .swatch-row .swatch-drop, .swatch-row .eyedrop { -fx-opacity: 0; }
 .swatch-row:hover .swatch-drop, .swatch-row:hover .eyedrop, .swatch-row .swatch-drop:focused, .swatch-row .eyedrop:focused,
-.swatch-row .eyedrop:selected, .swatch-row .swatch-drop.shown { -fx-opacity: 1; }
+.swatch-row .eyedrop:selected, .swatch-row .swatch-drop.shown, .swatch-row .eyedrop.shown { -fx-opacity: 1; }
 .swatch-row .swatch-drop:disabled { -fx-opacity: 0; }
 .swatch-row:hover .swatch-drop:disabled { -fx-opacity: 0.45; }
 .swatch-row.target, .swatch-row:hover { -fx-background-color: -bg-300; }

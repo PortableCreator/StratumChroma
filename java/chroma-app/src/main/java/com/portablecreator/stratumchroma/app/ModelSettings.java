@@ -234,8 +234,11 @@ final class ModelSettings extends VBox {
             h.getStyleClass().add("t-hex");
             Label start = new Label(i == 0 ? "Base" : "L" + b.startLayer());
             start.getStyleClass().addAll("t-value", "muted");
-            Label mm = new Label(Js.toFixed(b.startMm(), 2) + " mm");
+            // The unit is in the tooltip, so the row fits the column at 1920 px without cutting the values short.
+            Label mm = new Label(Js.toFixed(b.startMm(), 2));
             mm.getStyleClass().add("t-value");
+            mm.setTooltip(new Tooltip("Starts at " + Js.toFixed(b.startMm(), 2) + " mm"));
+            for (Label l : List.of(h, start, mm)) l.setMinWidth(Region.USE_PREF_SIZE);
             Button less = new Button("−"), more = new Button("+");
             for (Button x : List.of(less, more)) x.getStyleClass().addAll("icon-button", "step");
             less.setDisable(off || i == 0 || b.layers() <= 1);

@@ -40,7 +40,8 @@ import java.util.concurrent.TimeUnit;
  * A .scproj path among the arguments opens that project (a file association's command line).
  *
  * Arguments (for checks, not users):
- *   --screenshot out.png [images...] [--3d] [--rulers] [--drag] [--shape kind] [--projects] [--tour] [--ask] [--zoom f] [--size WxH] [--export file]  loads the images
+ *   --screenshot out.png [images... | project.scproj] [--3d] [--rulers] [--drag] [--shape kind] [--projects] [--tour] [--ask] [--zoom f] [--size WxH] [--export file]
+ *                [--select a|L1..] [--view front|back|iso] [--generate] [--face-back]  loads the images
  *                                     (merging the layers), --rulers shows
  *                                     the rulers with a guide, --3d renders the
  *                                     model, writes the window and exits.
@@ -128,6 +129,10 @@ public class App extends Application {
                     || new KeyCodeCombination(KeyCode.Y, KeyCombination.SHORTCUT_DOWN).match(e)) { st.redo(); e.consume(); }
             else if (new KeyCodeCombination(KeyCode.Z, KeyCombination.SHORTCUT_DOWN).match(e)) { st.undo(); e.consume(); }
         });
+        // Held Alt shows every eyedropper and marks the row under the pointer (#56); losing focus lets it go.
+        scene.addEventFilter(KeyEvent.KEY_PRESSED, e -> { if (e.getCode() == KeyCode.ALT) st.setAltHeld(true); });
+        scene.addEventFilter(KeyEvent.KEY_RELEASED, e -> { if (e.getCode() == KeyCode.ALT) st.setAltHeld(false); });
+        stage.focusedProperty().addListener((o, was, now) -> { if (!now) st.setAltHeld(false); });
         // Armed, a click anywhere but a picture, a palette row or an eyedropper cancels (#56).
         scene.addEventFilter(javafx.scene.input.MouseEvent.MOUSE_PRESSED, e -> {
             if (st.picking() == null) return;
@@ -225,7 +230,8 @@ public class App extends Application {
 
     private static List<Path> files(List<String> paths) {
         List<Path> out = new ArrayList<>();
-        for (String p : paths) if (!p.startsWith("--")) out.add(Path.of(p)); else break;
+        // A project among them is opened, not added as an image.
+        for (String p : paths) if (p.startsWith("--")) break; else if (!p.toLowerCase().endsWith(".scproj")) out.add(Path.of(p));
         return out;
     }
 
@@ -275,6 +281,13 @@ public class App extends Application {
                         render();
                     }
                 }
+                // For a project too (the Store screenshots): --select <a|L1..>, --view <front|back|iso>, --generate, --face-back.
+                int selectAt = args.indexOf("--select");
+                if (selectAt >= 0) Platform.runLater(() -> st.selectSide(args.get(selectAt + 1)));
+                int viewAt = args.indexOf("--view");
+                if (viewAt >= 0) Platform.runLater(() -> st.setModelView(args.get(viewAt + 1)));
+                if (args.contains("--generate")) render();
+                if (args.contains("--face-back")) Platform.runLater(() -> ((javafx.scene.control.ToggleButton) scene.lookup("#face-back")).setSelected(true));
                 if (args.contains("--projects")) Platform.runLater(st::toggleLibrary);
                 // --export <file>: Generate SVG and Save SVG to it, so the "Done." notice shows.
                 int exportAt = args.indexOf("--export");

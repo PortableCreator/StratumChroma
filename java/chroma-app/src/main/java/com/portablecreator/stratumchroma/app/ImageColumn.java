@@ -65,6 +65,7 @@ final class ImageColumn extends VBox {
         view.setPreserveRatio(true);
         view.getStyleClass().add("pickable");
         view.setOnMouseClicked(this::pick);
+        SwatchList.altTarget(st, view, this::hexAt);
         view.setFitWidth(216);
         view.setFitHeight(196);
         StackPane pane = checker(view);
@@ -143,13 +144,18 @@ final class ImageColumn extends VBox {
 
     /** Armed (#56): the pixel under the pointer, snapped to a palette hex within ΔE 1. */
     private void pick(javafx.scene.input.MouseEvent e) {
-        ImageResult r = st.result();
-        if (st.picking() == null || r == null || shownRgba == null) return;
-        var b = view.getBoundsInLocal();
-        Integer cell = com.portablecreator.stratumchroma.core.Pick.cellAt(e.getX(), e.getY(), b.getWidth(), b.getHeight(), shownW, shownH);
-        String hex = cell == null ? null : com.portablecreator.stratumchroma.core.Pick.pickOriginal(shownRgba, cell, r.palette.stream().map(PaletteEntry::hex).toList());
+        if (st.picking() == null || shownRgba == null) return;
+        String hex = hexAt(e.getX(), e.getY());
         if (hex != null) st.pickColor(hex);
         e.consume();
+    }
+
+    private String hexAt(double x, double y) {
+        ImageResult r = st.result();
+        if (r == null || shownRgba == null) return null;
+        var b = view.getBoundsInLocal();
+        Integer cell = com.portablecreator.stratumchroma.core.Pick.cellAt(x, y, b.getWidth(), b.getHeight(), shownW, shownH);
+        return cell == null ? null : com.portablecreator.stratumchroma.core.Pick.pickOriginal(shownRgba, cell, r.palette.stream().map(PaletteEntry::hex).toList());
     }
 
     private static Label caption(String s) {

@@ -72,8 +72,6 @@ final class FxPlatform implements Dialogs, Decoder, Prefs {
         return f.toPath();
     }
 
-    @Override public Path openImage() { if (!scriptedPaths.isEmpty()) return scriptedPaths.poll(); return remember(chooser("Add image", "Images", "*.png", "*.jpg", "*.jpeg", "*.gif", "*.bmp").showOpenDialog(window.get())); }
-
     /** Add image picks several at once (#149): the app imports each in turn. */
     List<Path> openImages() {
         if (!scriptedPaths.isEmpty()) return List.of(scriptedPaths.poll());

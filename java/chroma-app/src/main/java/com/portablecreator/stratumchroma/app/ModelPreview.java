@@ -73,6 +73,11 @@ final class ModelPreview extends VBox {
     private PerspectiveCamera cam;
     private final javafx.scene.layout.Pane axes = new javafx.scene.layout.Pane();
     private double distance = 100, modelSize;
+    /**
+     * The camera's start distance, in model sizes (its larger side). The default camera sees 30 degrees
+     * vertically, 0.54 x the distance: at 1.6 a square model's top and bottom were cut off, in every view.
+     */
+    private static final double FIT = 2.2;
     private String shownView;
     /** While a model builds: a 2px side-a bar sweeps along row 2's header and the last model turns slowly. */
     private final javafx.scene.layout.Region sweep = new javafx.scene.layout.Region();
@@ -101,6 +106,7 @@ final class ModelPreview extends VBox {
         faceFront.setToggleGroup(fg);
         faceBack.setToggleGroup(fg);
         faceFront.setSelected(true);
+        faceBack.setId("face-back");
         fg.selectedToggleProperty().addListener((o, a, b) -> {
             if (b == null) { a.setSelected(true); return; }
             face.setBackFace(b == faceBack);
@@ -351,7 +357,7 @@ final class ModelPreview extends VBox {
         // The camera keeps its orbit, pan and zoom across renders; a new size of model resets the distance.
         double size = Math.max(m.bounds().x(), m.bounds().y());
         if (cam == null) cam = new PerspectiveCamera(true);
-        if (Math.abs(size - modelSize) > 1e-6) { modelSize = size; distance = size * 1.6; cam.setTranslateX(0); cam.setTranslateY(0); }
+        if (Math.abs(size - modelSize) > 1e-6) { modelSize = size; distance = size * FIT; cam.setTranslateX(0); cam.setTranslateY(0); }
         cam.setNearClip(0.1);
         cam.setFarClip(size * 40);
         cam.setTranslateZ(-distance);
@@ -431,7 +437,7 @@ final class ModelPreview extends VBox {
         if (cam == null) return;
         cam.setTranslateX(0);
         cam.setTranslateY(0);
-        distance = modelSize * 1.6;
+        distance = modelSize * FIT;
         cam.setTranslateZ(-distance);
         drawAxes();
     }

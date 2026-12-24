@@ -133,7 +133,6 @@ public final class AppState {
     private boolean libraryOpen, rulers;
     private Processing processing;
     private RGB focusColor;
-    private List<RGB> focusEdge;
     private String selectedSide = "a";
     private String editing;
     private Picking picking;
@@ -204,7 +203,6 @@ public final class AppState {
     public boolean rulers() { return rulers; }
     public Processing processing() { return processing; }
     public RGB focusColor() { return focusColor; }
-    public List<RGB> focusEdge() { return focusEdge; }
     public String selectedSide() { return selectedSide; }
     public String editing() { return editing; }
     public Picking picking() { return picking; }
@@ -574,20 +572,6 @@ public final class AppState {
 
     // ---- images ----
 
-    public void importImage() {
-        Path picked = env.dialogs().openImage();
-        if (picked == null) return;
-        byte[] bytes;
-        try {
-            bytes = Files.readAllBytes(picked);
-        } catch (IOException e) {
-            fail(e);
-            emit();
-            return;
-        }
-        importFromBytes(bytes, picked.getFileName().toString(), picked);
-    }
-
     public void importFromBytes(byte[] bytes, String name, Path path) {
         // A full project never has an image replaced (#74: a drop used to overwrite B, past undo).
         if (images.a() != null && images.added().size() >= MAX_ADDED) {
@@ -723,10 +707,6 @@ public final class AppState {
         schedule(0);
     }
 
-    public void swapSides() {
-        if (!settings.added().isEmpty()) makePrimary(settings.added().get(0).id());
-    }
-
     /** an added image becomes A, and A takes its place in the layers (#74) */
     public void makePrimary(String id) {
         ImageSlot b = layerSlot(images, id);
@@ -776,8 +756,6 @@ public final class AppState {
             emit();
         }
     }
-
-    public void stopEditing() { editing = null; emit(); }
 
     private static int indexOfId(List<AddedImage> added, String id) {
         for (int i = 0; i < added.size(); i++) if (added.get(i).id().equals(id)) return i;
@@ -1199,10 +1177,21 @@ public final class AppState {
         emit();
     }
 
-    /** swatch under the pointer or focus; the image view fades every other color; `edge`: a Background only chip (#63) */
-    public void setFocusColor(RGB c, List<RGB> edge) { focusColor = c; focusEdge = edge; emit(); }
-    public void setAltHeld(boolean on) { altHeld = on; emit(); }
-    public void setAltHex(String hex) { altHex = hex; emit(); }
+    /** swatch under the pointer or focus; the image view fades every other color */
+    public void setFocusColor(RGB c) { focusColor = c; emit(); }
+    /** Alt held (#56): every eyedropper shows; let go, the marked row goes too */
+    public void setAltHeld(boolean on) {
+        if (altHeld == on) return;
+        altHeld = on;
+        if (!on) altHex = null;
+        emit();
+    }
+    /** held Alt: the hex of the row under the pointer in a pane, marked in the palette; null for none */
+    public void setAltHex(String hex) {
+        if (java.util.Objects.equals(altHex, hex)) return;
+        altHex = hex;
+        emit();
+    }
     public void setStatus(Status s) { status = s; emit(); }
 
     // ---- projects ----

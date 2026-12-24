@@ -567,6 +567,17 @@ class AppStateTest {
     }
 
     @Test
+    void lettingGoOfAltClearsTheMarkedRow() {
+        AppState app = rig().withA().app;
+        app.setAltHeld(true);
+        app.setAltHex("#112233");
+        assertEquals("#112233", app.altHex());
+        app.setAltHeld(false);
+        assertFalse(app.altHeld());
+        assertNull(app.altHex(), "no row stays marked once Alt is up (#56)");
+    }
+
+    @Test
     void prefsAreRemembered() {
         Rig r = rig();
         r.app.setRulers(true);

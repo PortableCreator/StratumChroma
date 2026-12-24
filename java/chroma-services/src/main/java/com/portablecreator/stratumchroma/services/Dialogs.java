@@ -9,9 +9,6 @@ import java.util.concurrent.CompletableFuture;
  * the button pressed ("cancel" on Esc).
  */
 public interface Dialogs {
-    /** Import image: PNG, JPG or WebP. */
-    Path openImage();
-
     /** Open project: a .scproj. */
     Path openProject();
 

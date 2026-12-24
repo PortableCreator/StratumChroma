@@ -10,7 +10,7 @@ the Electron + React + three.js build it replaces (0.4.x, `electron/` and
 `src/`) stays in the repository until the Java build is out on the Microsoft
 Store. macOS follows in 0.6.0 (#200).
 
-![The four-column workbench](docs/screenshot.png)
+![StratumChroma: a logo layered on a 16-color image](docs/screenshot.png)
 
 ## What it does
 
@@ -117,10 +117,10 @@ chroma-app/package-msix.sh      # the Store's MSIX (Windows SDK)
 ```
 
 `TOOLS` points `package.sh` at the folder with `jdk-27*`, `javafx-jmods-27*`
-and `javafx-sdk-27*`. jpackage cannot
+and `javafx-sdk-27*` (required). jpackage cannot
 cross-build, so each OS makes its own packages. The packaged app checks itself
 against Electron 0.4.0's release checks with `StratumChroma --regress <outdir>
-ChessKids.png Icon.jpg image_f767ce15.jpg` (34 checks).
+ChessKids.png Icon.jpg image_f767ce15.jpg` (37 checks).
 
 `java/linux-check.sh` runs the whole Linux check in a throwaway Ubuntu 24.04
 container (Docker): it builds OpenCV, runs the tests, makes the deb, rpm and

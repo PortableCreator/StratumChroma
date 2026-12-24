@@ -8,6 +8,7 @@ import com.portablecreator.stratumchroma.services.AppState;
 import com.portablecreator.stratumchroma.services.AppState.Picking;
 import com.portablecreator.stratumchroma.services.Records;
 import javafx.geometry.Insets;
+import javafx.geometry.Point2D;
 import javafx.geometry.Pos;
 import javafx.scene.Node;
 import javafx.scene.control.Button;
@@ -70,15 +71,52 @@ final class SwatchList extends VBox {
         return p != null && (t.base() ? p.base() : !p.base() && p.index().equals(t.index()));
     }
 
+    /** Alt + click on a pane (#56): the row that prints hex, or null when none does. */
+    static Picking rowFor(AppState st, String hex) {
+        var row = st.result() == null ? null : com.portablecreator.stratumchroma.core.Pick.rowOf(st.result().palette, hex);
+        return row == null ? null : row.containsKey("base") ? Picking.BASE : Picking.row((Integer) row.get("index"));
+    }
+
+    /**
+     * Held Alt over a pane (#56): the pane marks the palette row of the color under the pointer, from its
+     * last point at rest too; Alt + click arms that row. hexAt maps a point in the pane to the color a pick takes.
+     */
+    static void altTarget(AppState st, javafx.scene.Node pane, java.util.function.BiFunction<Double, Double, String> hexAt) {
+        Point2D[] last = {null};
+        java.util.function.Function<Point2D, String> rowHex = p -> {
+            String hex = hexAt.apply(p.getX(), p.getY());
+            return rowFor(st, hex) == null ? null : hex;
+        };
+        pane.addEventHandler(javafx.scene.input.MouseEvent.MOUSE_MOVED, e -> {
+            last[0] = new Point2D(e.getX(), e.getY());
+            st.setAltHex(e.isAltDown() ? rowHex.apply(last[0]) : null);
+        });
+        pane.addEventHandler(javafx.scene.input.MouseEvent.MOUSE_EXITED, e -> { last[0] = null; st.setAltHex(null); });
+        pane.sceneProperty().addListener((o, was, scene) -> {
+            if (was == null && scene != null)
+                scene.addEventFilter(javafx.scene.input.KeyEvent.KEY_PRESSED, k -> {
+                    if (k.getCode() == javafx.scene.input.KeyCode.ALT && last[0] != null) st.setAltHex(rowHex.apply(last[0]));
+                });
+        });
+        pane.addEventFilter(javafx.scene.input.MouseEvent.MOUSE_CLICKED, e -> {
+            if (!e.isAltDown()) return;
+            e.consume();
+            Picking row = rowFor(st, hexAt.apply(e.getX(), e.getY()));
+            if (row != null) st.setPicking(row);
+        });
+    }
+
     /** Arms a pick for a row or the base; pressed while armed. */
     static ToggleButton eyedropper(AppState st, Picking target, String hex, boolean armed) {
         ToggleButton b = new ToggleButton(null, Icons.of(Icons.EYEDROPPER));
         b.getStyleClass().addAll("icon-button", "eyedrop");
         b.setSelected(armed);
+        // Held Alt shows every eyedropper (#56).
+        if (st.altHeld()) b.getStyleClass().add("shown");
         String label = "Pick a color for " + hex.toUpperCase() + " from the image";
         b.setTooltip(new Tooltip(label));
         b.setAccessibleText(label);
-        b.setOnAction(e -> st.setPicking(armed ? null : target));
+        b.setOnAction(e -> st.setPicking(st.altHeld() || !armed ? target : null));
         return b;
     }
 
@@ -136,11 +174,14 @@ final class SwatchList extends VBox {
         row.setMinHeight(32);
         row.setPadding(new Insets(0, 4, 0, 4));
         // Hover or focus finds the color in the face (#42), except while picking.
-        row.setOnMouseEntered(e -> { if (st.picking() == null) st.setFocusColor(p.rgb(), null); });
-        row.setOnMouseExited(e -> { if (st.focusColor() != null) st.setFocusColor(null, null); });
+        row.setOnMouseEntered(e -> { if (st.picking() == null) st.setFocusColor(p.rgb()); });
+        row.setOnMouseExited(e -> { if (st.focusColor() != null) st.setFocusColor(null); });
         // Armed, a row is a color to pick: its hex.
         row.addEventFilter(javafx.scene.input.MouseEvent.MOUSE_CLICKED, e -> {
-            if (st.picking() == null || drop.isHover()) return;
+            if (drop.isHover()) return;
+            // Alt + click arms the row, again if it is armed already (#56).
+            if (e.isAltDown()) { e.consume(); st.setPicking(target); return; }
+            if (st.picking() == null) return;
             e.consume();
             st.pickColor(p.hex());
         });

@@ -4,7 +4,7 @@
 # OpenCV 5.0's native library beside them. The memory settings are the spike's (#160): Serial GC,
 # a small heap that gives memory back (an idle full GC in Session, shrunk in one step: -ShrinkHeapInSteps),
 # no 3D anti-aliasing.
-#   TOOLS: jdk-27*, javafx-jmods-27*; OPENCV_JAVA_DIR: OpenCV 5.0's Java folder.
+#   TOOLS (required): jdk-27*, javafx-jmods-27*; OPENCV_JAVA_DIR: OpenCV 5.0's Java folder.
 #   VERSION (default 0.5.0). CONSOLE=1 keeps a console (the memory script reads the app's STEP lines).
 #   TYPE (default app-image): an installer of this OS instead, from that image: deb or rpm on Linux, dmg on
 #   macOS, msi on Windows (needs WiX), or appimage on Linux (appimagetool, as jpackage makes none: APPIMAGETOOL,
@@ -18,7 +18,7 @@
 #   notarizes and staples the dmg. Unset, the dmg is unsigned.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-TOOLS=${TOOLS:-/e/OpenSource/tools}
+TOOLS=${TOOLS:?set TOOLS to the folder with jdk-27*, javafx-jmods-27* and javafx-sdk-27*}
 JDK=$(ls -d "$TOOLS"/jdk-27* | head -1)
 [ -d "$JDK/Contents/Home" ] && JDK=$JDK/Contents/Home  # the macOS JDK is a bundle
 FX_JMODS=$(ls -d "$TOOLS"/javafx-jmods-27* | head -1)

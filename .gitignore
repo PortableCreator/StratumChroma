@@ -14,3 +14,7 @@ build/appx/
 # local tooling, regenerated or per-machine
 .claude/settings.local.json*
 graphify-out/
+.mcp.json
+.idea/
+reports/
+research_notes/

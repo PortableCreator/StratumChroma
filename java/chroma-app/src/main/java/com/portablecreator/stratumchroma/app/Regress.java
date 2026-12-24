@@ -166,6 +166,31 @@ final class Regress {
             check("ChessKids loads as A with a palette", rows().equals("A") && p.split(" ").length >= 2, p.split(" ").length + " colors");
         });
 
+        step("alt eyedropper", () -> {
+            key(scene.getRoot(), KeyCode.ALT, false, false, true);
+            check("held Alt shows every eyedropper (#56)", fx(() -> st.altHeld() && !scene.getRoot().lookupAll(".eyedrop").isEmpty()
+                    && scene.getRoot().lookupAll(".swatch-row .eyedrop").stream().allMatch(n -> n.getStyleClass().contains("shown"))));
+            // Alt + click on the Result pane arms the row of the color there: the first of a few spots that is not clear.
+            Node face = fx(() -> scene.getRoot().lookupAll(".face .pickable").stream().filter(Node::isVisible).findFirst().orElse(null));
+            String size = face == null ? "no Result pane" : fx(() -> face.getBoundsInLocal().getWidth() + " x " + face.getBoundsInLocal().getHeight());
+            for (double f : new double[] {0.5, 0.35, 0.65, 0.2, 0.8}) {
+                if (face == null || fx(() -> st.picking() != null)) break;
+                fx(() -> {
+                    var b = face.getBoundsInLocal();
+                    // The event takes scene coordinates; delivery maps them into the pane.
+                    var at = face.localToScene(b.getMinX() + b.getWidth() * f, b.getMinY() + b.getHeight() * f);
+                    Event.fireEvent(face, new javafx.scene.input.MouseEvent(javafx.scene.input.MouseEvent.MOUSE_CLICKED, at.getX(), at.getY(), 0, 0,
+                            javafx.scene.input.MouseButton.PRIMARY, 1, false, false, true, false, false, false, false, false, false, true, null));
+                });
+                settle();
+            }
+            check("Alt + click on the Result pane arms its color's row", fx(() -> st.picking() != null), size);
+            fx(() -> Event.fireEvent(scene.getRoot(), new KeyEvent(KeyEvent.KEY_RELEASED, "", "", KeyCode.ALT, false, false, false, false)));
+            settle();
+            check("letting go of Alt hides them again", !fx(st::altHeld));
+            key(scene.getRoot(), KeyCode.ESCAPE, false, false, false);
+        });
+
         step("svg", () -> {
             fx(() -> { st.patchSettings("mode", "svg"); st.generate(); });
             settle();

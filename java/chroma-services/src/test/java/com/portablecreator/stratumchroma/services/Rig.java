@@ -68,11 +68,10 @@ final class Rig {
     }
 
     static class FakeDialogs implements Dialogs {
-        Path image, project, save, export, folder;
+        Path project, save, export, folder;
         String answer = "cancel";
         final List<AppState.Question> asked = new ArrayList<>();
 
-        @Override public Path openImage() { return image; }
         @Override public Path openProject() { return project; }
         @Override public Path saveProject(String suggestedName) { return save; }
         @Override public Path saveExport(String suggestedName, String extension) { return export; }

@@ -97,6 +97,7 @@ final class FaceView extends Region {
         pic.setSmooth(false);
         pic.getStyleClass().add("pickable");
         pic.setOnMouseClicked(this::pick);
+        SwatchList.altTarget(st, pic, this::hexAt);
         liveImg.setPreserveRatio(false);
         liveImg.setMouseTransparent(true);
         title.getStyleClass().addAll("t-column-header", "muted", "face-title");
@@ -180,7 +181,7 @@ final class FaceView extends Region {
             pic.setImage(shownImage);
         }
         // Armed, the face is a color to pick: the box steps aside and the pointer is a crosshair.
-        overlay.setMouseTransparent(st.picking() != null);
+        overlay.setMouseTransparent(st.picking() != null || st.altHeld());
         pic.setCursor(st.picking() != null ? Cursor.CROSSHAIR : null);
         title.setText(backFace ? "RESULT · BACK FACE" : "RESULT · FRONT FACE");
         Placement q = Placement.of(st.selectedSide(), r, st.settings(), st.rulers());
@@ -377,13 +378,18 @@ final class FaceView extends Region {
 
     /** Armed (#56): the row color under the pointer, exactly, as the face draws the rows' own colors. */
     private void pick(MouseEvent e) {
-        ImageResult r = st.result();
-        if (st.picking() == null || r == null || r.view == null || shownBytes == null) return;
-        Integer cell = com.portablecreator.stratumchroma.core.Pick.cellAt(e.getX(), e.getY(), pic.getFitWidth(), pic.getFitHeight(), r.view.width, r.view.height);
-        String hex = cell == null ? null : com.portablecreator.stratumchroma.core.Pick.pickResult((byte[]) shownBytes, cell, r.palette);
+        if (st.picking() == null || shownBytes == null) return;
+        String hex = hexAt(e.getX(), e.getY());
         // A clear cell leaves it armed.
         if (hex != null) st.pickColor(hex);
         e.consume();
+    }
+
+    private String hexAt(double x, double y) {
+        ImageResult r = st.result();
+        if (r == null || r.view == null || shownBytes == null) return null;
+        Integer cell = com.portablecreator.stratumchroma.core.Pick.cellAt(x, y, pic.getFitWidth(), pic.getFitHeight(), r.view.width, r.view.height);
+        return cell == null ? null : com.portablecreator.stratumchroma.core.Pick.pickResult((byte[]) shownBytes, cell, r.palette);
     }
 
     // ---- the box ----
