@@ -66,7 +66,7 @@ final class Controls {
         javafx.scene.control.Tooltip tip = new javafx.scene.control.Tooltip();
         tip.setWrapText(true);
         tip.setMaxWidth(240);
-        tip.setShowDelay(javafx.util.Duration.millis(150));
+        tip.setShowDelay(javafx.util.Duration.millis(Tokens.HELP_DELAY));
         tip.setOnShowing(e -> tip.setText(text.get()));
         q.setTooltip(tip);
         q.setAccessibleText("About " + label);
@@ -74,6 +74,13 @@ final class Controls {
         head.getChildren().add(1, q);
         head.setSpacing(4);
         head.setAlignment(javafx.geometry.Pos.CENTER_LEFT);
+    }
+
+    /** Every tooltip but HelpTip's (#235): it shows after `tip-delay`, not JavaFX's 1 s. */
+    static javafx.scene.control.Tooltip tip(String text) {
+        javafx.scene.control.Tooltip t = new javafx.scene.control.Tooltip(text);
+        t.setShowDelay(javafx.util.Duration.millis(Tokens.TIP_DELAY));
+        return t;
     }
 
     static DoubleFunction<String> unit(String unit) { return v -> Js.str(v) + unit; }

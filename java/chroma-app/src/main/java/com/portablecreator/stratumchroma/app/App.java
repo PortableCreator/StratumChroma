@@ -41,13 +41,16 @@ import java.util.concurrent.TimeUnit;
  *
  * Arguments (for checks, not users):
  *   --screenshot out.png [images... | project.scproj] [--3d] [--rulers] [--drag] [--shape kind] [--projects] [--tour] [--ask] [--zoom f] [--size WxH] [--export file]
- *                [--select a|L1..] [--view front|back|iso] [--generate] [--face-back]  loads the images
+ *                [--select a|L1..] [--view front|back|iso] [--generate] [--face-back] [--edit [--move]]  loads the images
  *                                     (merging the layers), --rulers shows
  *                                     the rulers with a guide, --3d renders the
- *                                     model, writes the window and exits.
- *   --regress out a b c               gate 3's 33 checks (Regress); exits 0 when all pass.
+ *                                     model, --edit opens the image editor on the
+ *                                     selected image with two strokes and a Magic wand selection (--move: then a box mid-move,
+ *                                     snapped, its guides drawn), writes the window and exits.
+ *   --regress out a b c               gate 3's release checks (Regress); exits 0 when all pass.
  *   --auto a b c ...                  the memory steps (#160): prints "STEP name" at each and waits for a
- *                                     line on stdin: idle, A loaded, all merged, 3D model rendered.
+ *                                     line on stdin: idle, A loaded, all merged, 10 Edge smoothing steps (#232),
+ *                                     3D model rendered.
  */
 public class App extends Application {
     /** The packaged app's version (package.sh's VERSION, which jpackage passes on); "dev" when run from Gradle. */
@@ -64,6 +67,9 @@ public class App extends Application {
         return t;
     });
     private ScheduledFuture<?> idleGc;
+    /** the last input on the window (System.nanoTime) and whether a mouse button is down: the idle GC waits for both (#232) */
+    private volatile long lastInput;
+    private volatile boolean pressed;
 
     @Override
     public void start(Stage stage) {
@@ -92,7 +98,7 @@ public class App extends Application {
         stage.setMinWidth(Tokens.WINDOW_MIN);
         stage.setMinHeight(700);
         stage.setScene(scene);
-        // The app icon (build/icon.svg, rendered by npm run icon) in the title bar and taskbar.
+        // The app icon (chroma-app/icons/icon.svg, rendered by ./gradlew :tools:icon) in the title bar and taskbar.
         for (int size : new int[] {16, 32, 48, 256}) stage.getIcons().add(new javafx.scene.image.Image(App.class.getResource("icon-" + size + ".png").toExternalForm()));
         root.setFocusTraversable(true);
         Platform.runLater(root::requestFocus);
@@ -105,10 +111,15 @@ public class App extends Application {
             String name = st.projectName() + (st.isDirty() ? " · unsaved" : "");
             projectTitle.setText("— " + name);
             stage.setTitle("StratumChroma — " + name);
-            undo.setDisable(st.past().isEmpty());
-            redo.setDisable(st.future().isEmpty());
+            // the editor has its own History (Ctrl+Z inside it); the app's undo waits for Done
+            undo.setDisable(st.past().isEmpty() || st.isEditing());
+            redo.setDisable(st.future().isEmpty() || st.isEditing());
         };
         st.addListener(() -> { titles.run(); settle(); });
+        scene.addEventFilter(javafx.scene.input.InputEvent.ANY, e -> {
+            lastInput = System.nanoTime();
+            if (e instanceof javafx.scene.input.MouseEvent m) pressed = m.isPrimaryButtonDown() || m.isSecondaryButtonDown() || m.isMiddleButtonDown();
+        });
         titles.run();
         st.loadRecent();
 
@@ -119,20 +130,11 @@ public class App extends Application {
             e.setDropCompleted(true);
             e.consume();
         });
-        // Ctrl+S, Ctrl+Z, Ctrl+Y / Ctrl+Shift+Z; a focused text field keeps its own undo (#28).
-        scene.addEventFilter(KeyEvent.KEY_PRESSED, e -> {
-            // Esc cancels an armed eyedropper (#56).
-            if (e.getCode() == KeyCode.ESCAPE && st.picking() != null) { st.setPicking(null); e.consume(); return; }
-            if (scene.getFocusOwner() instanceof TextInputControl) return;
-            if (new KeyCodeCombination(KeyCode.S, KeyCombination.SHORTCUT_DOWN).match(e)) { st.saveProject(); e.consume(); }
-            else if (new KeyCodeCombination(KeyCode.Z, KeyCombination.SHORTCUT_DOWN, KeyCombination.SHIFT_DOWN).match(e)
-                    || new KeyCodeCombination(KeyCode.Y, KeyCombination.SHORTCUT_DOWN).match(e)) { st.redo(); e.consume(); }
-            else if (new KeyCodeCombination(KeyCode.Z, KeyCombination.SHORTCUT_DOWN).match(e)) { st.undo(); e.consume(); }
-        });
+        keys(scene, st, bench);
         // Held Alt shows every eyedropper and marks the row under the pointer (#56); losing focus lets it go.
         scene.addEventFilter(KeyEvent.KEY_PRESSED, e -> { if (e.getCode() == KeyCode.ALT) st.setAltHeld(true); });
         scene.addEventFilter(KeyEvent.KEY_RELEASED, e -> { if (e.getCode() == KeyCode.ALT) st.setAltHeld(false); });
-        stage.focusedProperty().addListener((o, was, now) -> { if (!now) st.setAltHeld(false); });
+        stage.focusedProperty().addListener((o, was, now) -> { if (!now) { st.setAltHeld(false); bench.editor.blur(); } });
         // Armed, a click anywhere but a picture, a palette row or an eyedropper cancels (#56).
         scene.addEventFilter(javafx.scene.input.MouseEvent.MOUSE_PRESSED, e -> {
             if (st.picking() == null) return;
@@ -142,7 +144,8 @@ public class App extends Application {
         });
         // Closing asks first when there are unsaved changes (#70, #98).
         stage.setOnCloseRequest(e -> {
-            if (!st.isDirty()) return;
+            // A save still being written waits too, so the JVM never exits mid-write (#231).
+            if (!st.isDirty() && !st.busy()) return;
             e.consume();
             st.requestClose().thenAccept(ok -> { if (ok) Platform.runLater(Platform::exit); });
         });
@@ -224,7 +227,10 @@ public class App extends Application {
         idleGc = idle.schedule(() -> {
             CompletableFuture<Boolean> quiet = new CompletableFuture<>();
             Platform.runLater(() -> quiet.complete(!st.running() && !st.exporting()));
-            if (quiet.join()) System.gc();
+            if (!quiet.join()) return;
+            // A full collection stops the app for 30–80 ms: not mid-gesture or mid-tween, so try again once they rest.
+            if (pressed || Motion.busy() || System.nanoTime() - lastInput < IDLE_GC_MS * 1_000_000) Platform.runLater(this::settle);
+            else System.gc();
         }, IDLE_GC_MS, TimeUnit.MILLISECONDS);
     }
 
@@ -241,7 +247,7 @@ public class App extends Application {
         Thread.sleep(400);
         while (true) {
             CompletableFuture<Boolean> done = new CompletableFuture<>();
-            Platform.runLater(() -> done.complete(!st.running() && st.result() != null));
+            Platform.runLater(() -> done.complete(!st.running() && !st.busy() && st.result() != null));
             if (done.get()) break;
             Thread.sleep(200);
         }
@@ -289,6 +295,30 @@ public class App extends Application {
                 if (args.contains("--generate")) render();
                 if (args.contains("--face-back")) Platform.runLater(() -> ((javafx.scene.control.ToggleButton) scene.lookup("#face-back")).setSelected(true));
                 if (args.contains("--projects")) Platform.runLater(st::toggleLibrary);
+                if (args.contains("--edit")) Platform.runLater(() -> {
+                    st.beginEdit(st.selectedSide());
+                    PixelEditor ed = bench.editor;
+                    var img = ed.copy();
+                    ed.strokeBegin(img.width() * 0.2, img.height() * 0.3, false);
+                    ed.strokeTo(img.width() * 0.6, img.height() * 0.5);
+                    ed.strokeEnd();
+                    ed.select(PixelEditor.Tool.ERASER);
+                    ed.strokeBegin(img.width() * 0.3, img.height() * 0.7, false);
+                    ed.strokeTo(img.width() * 0.7, img.height() * 0.7);
+                    ed.strokeEnd();
+                    ed.undo();
+                    // #77: a Magic wand selection, so its options and the outline show
+                    ed.select(PixelEditor.Tool.WAND);
+                    ed.wandAt(img.width() / 2, img.height() / 2, com.portablecreator.stratumchroma.core.PixelEdit.Mode.REPLACE);
+                    // #78 (--move): a box lifted and dragged mid-way, snapped to the image's centre lines, its guides drawn
+                    if (args.contains("--move")) {
+                        ed.select(PixelEditor.Tool.SELECT_RECT);
+                        ed.selectBox(img.width() * 0.15, img.height() * 0.62, img.width() * 0.4, img.height() * 0.8, com.portablecreator.stratumchroma.core.PixelEdit.Mode.REPLACE, false);
+                        ed.select(PixelEditor.Tool.MOVE);
+                        ed.moveBegin(img.width() * 0.2, img.height() * 0.7);
+                        ed.moveDrag(img.width() * 0.43, img.height() * 0.49, false);
+                    }
+                });
                 // --export <file>: Generate SVG and Save SVG to it, so the "Done." notice shows.
                 int exportAt = args.indexOf("--export");
                 if (exportAt >= 0) {
@@ -375,6 +405,15 @@ public class App extends Application {
             andSettle(() -> bench.addFiles(images.subList(1, images.size())));
             andSettle(this::mergeAll);
             step(in, "A + B + C merged");
+            // Ten Edge smoothing steps on A, out and back to its value, so the 3D step's state is unchanged (#232).
+            CompletableFuture<Double> start = new CompletableFuture<>();
+            Platform.runLater(() -> start.complete(st.settings().smoothing()));
+            double edge = start.get();
+            for (int i = 1; i <= 10; i++) {
+                double v = edge + 5 * (i <= 5 ? i : 10 - i);
+                andSettle(() -> st.patchCleanup("a", "smoothing", v));
+            }
+            step(in, "A + B + C merged, 10 slider steps");
             andSettle(() -> st.patchSettings("mode", "3d"));
             render();
             Thread.sleep(500);
@@ -396,7 +435,7 @@ public class App extends Application {
     }
 
     /** The snapshot as an AWT image for ImageIO, without the javafx.swing module. */
-    private static java.awt.image.BufferedImage toBuffered(WritableImage img) {
+    static java.awt.image.BufferedImage toBuffered(WritableImage img) {
         int w = (int) img.getWidth(), h = (int) img.getHeight();
         java.awt.image.BufferedImage out = new java.awt.image.BufferedImage(w, h, java.awt.image.BufferedImage.TYPE_INT_ARGB);
         int[] row = new int[w];
@@ -419,5 +458,24 @@ public class App extends Application {
 
     public static void main(String[] args) {
         launch(args);
+    }
+
+    /** The scene's shortcut keys, in a method so PixelEditorTest routes keys through the same filters. */
+    static void keys(Scene scene, AppState st, Workbench bench) {
+        // Ctrl+S, Ctrl+Z, Ctrl+Y / Ctrl+Shift+Z; a focused text field keeps its own undo (#28).
+        scene.addEventFilter(KeyEvent.KEY_PRESSED, e -> {
+            // Esc cancels an armed eyedropper (#56).
+            if (e.getCode() == KeyCode.ESCAPE && st.picking() != null) { st.setPicking(null); e.consume(); return; }
+            if (scene.getFocusOwner() instanceof TextInputControl) return;
+            // A question over the editor (#256) has the keys: none reach the canvas or its History behind it.
+            if (st.isEditing() && st.question() != null) return;
+            // The editor's keys and its own History while it is open (#76).
+            if (bench.editor.key(e)) return;
+            if (new KeyCodeCombination(KeyCode.S, KeyCombination.SHORTCUT_DOWN).match(e)) { st.saveProject(); e.consume(); }
+            else if (new KeyCodeCombination(KeyCode.Z, KeyCombination.SHORTCUT_DOWN, KeyCombination.SHIFT_DOWN).match(e)
+                    || new KeyCodeCombination(KeyCode.Y, KeyCombination.SHORTCUT_DOWN).match(e)) { st.redo(); e.consume(); }
+            else if (new KeyCodeCombination(KeyCode.Z, KeyCombination.SHORTCUT_DOWN).match(e)) { st.undo(); e.consume(); }
+        });
+        scene.addEventFilter(KeyEvent.KEY_RELEASED, e -> bench.editor.key(e));
     }
 }

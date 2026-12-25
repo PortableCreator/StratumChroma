@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <!--
+    The tour's sample image (#62): the app icon (icon.svg beside it) in flat
+    colors, so it reduces cleanly. No gradients, shading or hairlines: a
+    plate, seven bands, the top face with its contour cut, and "SC" - eleven
+    colors, under the 16-color limit, each a solid area.
+  -->
+  <rect x="8" y="8" width="240" height="240" rx="54" fill="#1b212d"/>
+  <g transform="translate(128,48)">
+    <path d="M-72 41.5 L0 83 L72 41.5 L72 52.5 L0 94 L-72 52.5 Z" fill="#ef3f6e"/>
+    <path d="M-72 52.5 L0 94 L72 52.5 L72 63.5 L0 105 L-72 63.5 Z" fill="#f4913f"/>
+    <path d="M-72 63.5 L0 105 L72 63.5 L72 74.5 L0 116 L-72 74.5 Z" fill="#f0c43f"/>
+    <path d="M-72 74.5 L0 116 L72 74.5 L72 85.5 L0 127 L-72 85.5 Z" fill="#57c05d"/>
+    <path d="M-72 85.5 L0 127 L72 85.5 L72 96.5 L0 138 L-72 96.5 Z" fill="#22bdb0"/>
+    <path d="M-72 96.5 L0 138 L72 96.5 L72 107.5 L0 149 L-72 107.5 Z" fill="#2f8fe0"/>
+    <path d="M-72 107.5 L0 149 L72 107.5 L72 118.5 L0 160 L-72 118.5 Z" fill="#7c4dd8"/>
+    <path d="M0 0 L72 41.5 L0 83 L-72 41.5 Z" fill="#f6a640"/>
+    <path d="M0 15.8 L44.6 41.5 L0 67.2 L-44.6 41.5 Z" fill="none" stroke="#7a3d1c" stroke-width="4"/>
+    <path d="M0 27.4 L24.5 41.5 L0 55.6 L-24.5 41.5 Z" fill="none" stroke="#7a3d1c" stroke-width="4"/>
+    <path d="M0 34.9 L11.5 41.5 L0 48.1 L-11.5 41.5 Z" fill="#7a3d1c"/>
+    <text transform="matrix(0.866,-0.5,0,1,0,83)" x="41.5" y="52" text-anchor="middle"
+          font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="40" font-weight="700" fill="#ffffff" letter-spacing="-1">SC</text>
+  </g>
+</svg>

@@ -1,0 +1,347 @@
+<!doctype html>
+<html lang="en">
+<head><link rel="stylesheet" href="../../tokens.css"><link rel="stylesheet" href="../bundle.css"><meta charset="utf-8"><title>preview</title></head>
+<body>
+<div class="sp-stack" style="gap:24px">
+<!-- The Image column while editing, 1104px (1440 less the rail and Layers): the canvas, then the tools panel in place of Properties, its second row Effects (Make a color transparent of the primary, Background only) and Clean-up (#76 E8). -->
+<div class="sp-col" style="width:1104px;height:640px;border:1px solid var(--line)">
+  <header><span class="sp-row"><span class="sp-colhead">Image</span><span class="sp-badge sp-badge--a">A</span><span class="sp-label" style="color:var(--ink)">Icon.jpg</span></span></header>
+  <div class="sp-vp sp-vp--checker" style="flex:1;margin:var(--space-3);display:grid;place-items:center">
+    <svg width="240" height="240" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="3" fill="#3D5A80"/><path d="M12 5l5 9H7z" fill="#EE6C4D"/><rect x="9" y="15" width="6" height="3" fill="#E0FBFC"/></svg>
+    <div class="sp-vp-foot"><span></span><span>200%</span></div>
+  </div>
+  <section class="sp-toolpanel" aria-label="Edit pixels">
+    <header><span class="sp-colhead">Edit pixels · Image A</span>
+      <span class="sp-toolpanel-end"><button type="button" class="sp-btn sp-btn--ghost">Revert edits</button><button type="button" class="sp-btn">Done</button></span></header>
+    <div class="sp-toolpanel-body">
+      <div class="sp-toolpanel-sec">
+        <span class="sp-label">Tools</span>
+        <div class="sp-toolstrip" role="toolbar" aria-orientation="horizontal" aria-label="Tools">
+  <button type="button" class="sp-tool" aria-label="Pan" aria-keyshortcuts="H" title="Pan (H)" aria-pressed="false" tabindex="-1"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5 9V4.5a1 1 0 0 1 2 0V8M7 8V3.5a1 1 0 0 1 2 0V8M9 8V4.5a1 1 0 0 1 2 0V8M11 8V6a1 1 0 0 1 2 0v3.5A4.5 4.5 0 0 1 8.5 14H8c-1.5 0-2.4-.6-3.2-1.7L2.6 9.4a1 1 0 0 1 1.6-1.2L5 9"/></svg></button>
+  <button type="button" class="sp-tool" aria-label="Paintbrush" aria-keyshortcuts="B" title="Paintbrush (B)" aria-pressed="true" tabindex="0"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M13.5 2.5 8.5 7.5M6.5 7.5l2 2M6.5 7.5c-1.7 0-3 1.3-3 3 0 1.2-.6 2.2-1.5 3h3c1.9 0 3.5-1.6 3.5-3.5"/></svg></button>
+  <button type="button" class="sp-tool" aria-label="Eraser" aria-keyshortcuts="E" title="Eraser (E)" aria-pressed="false" tabindex="-1"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M9 2.5l4.5 4.5-6.5 6.5H4.5l-2-2zM6 5.5l4.5 4.5M7 13.5h6.5"/></svg></button>
+  <button type="button" class="sp-tool" aria-label="Paint bucket" aria-keyshortcuts="F" title="Paint bucket (F)" aria-pressed="false" tabindex="-1"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M7 2.5l5.5 5.5-5 5L2 7.5zM2 7.5h10.5M13.5 10.5s1.5 1.6 1.5 2.5a1.5 1.5 0 0 1-3 0c0-.9 1.5-2.5 1.5-2.5"/></svg></button>
+  <button type="button" class="sp-tool" aria-label="Color picker" aria-keyshortcuts="K" title="Color picker (K)" aria-pressed="false" tabindex="-1"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10.5 2.5l3 3-1.5 1.5-3-3zM9 4l3 3-6.5 6.5H2.5v-3z"/></svg></button>
+  <div class="sp-toolstrip-rule" role="separator"></div>
+  <button type="button" class="sp-tool" aria-label="Rectangle select" aria-keyshortcuts="S" title="Rectangle select (S)" aria-pressed="false" tabindex="-1"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 2.5h3M7.5 2.5h1M10.5 2.5h3v3M13.5 7.5v1M13.5 10.5v3h-3M8.5 13.5h-1M5.5 13.5h-3v-3M2.5 8.5v-1M2.5 5.5v-3"/></svg></button>
+  <button type="button" class="sp-tool" aria-label="Ellipse select" aria-keyshortcuts="S" title="Ellipse select (S)" aria-pressed="false" tabindex="-1"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M13.4 8.8A5.5 5.5 0 0 1 12.4 11.3M11.3 12.4A5.5 5.5 0 0 1 8.8 13.4M7.2 13.4A5.5 5.5 0 0 1 4.7 12.4M3.6 11.3A5.5 5.5 0 0 1 2.6 8.8M2.6 7.2A5.5 5.5 0 0 1 3.6 4.7M4.7 3.6A5.5 5.5 0 0 1 7.2 2.6M8.8 2.6A5.5 5.5 0 0 1 11.3 3.6M12.4 4.7A5.5 5.5 0 0 1 13.4 7.2"/></svg></button>
+  <button type="button" class="sp-tool" aria-label="Lasso select" aria-keyshortcuts="S" title="Lasso select (S)" aria-pressed="false" tabindex="-1"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.5c3.3 0 6 1.6 6 3.5S11.3 9.5 8 9.5 2 7.9 2 6s2.7-3.5 6-3.5zM5 9c-.8.6-1.2 1.3-1 2 .3 1 1.5 1 1.8 2l-.3 1.5"/></svg></button>
+  <button type="button" class="sp-tool" aria-label="Magic wand" aria-keyshortcuts="S" title="Magic wand (S)" aria-pressed="false" tabindex="-1"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 13.5 10 6M8.5 4.5l3 3M12.5 1.5v3M11 3h3M5 2v2M4 3h2"/></svg></button>
+  <button type="button" class="sp-tool" aria-label="Move selected pixels" aria-keyshortcuts="M" title="Move selected pixels (M)" aria-pressed="false" tabindex="-1"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.5v13M1.5 8h13M6 3.5l2-2 2 2M6 12.5l2 2 2-2M3.5 6l-2 2 2 2M12.5 6l2 2-2 2"/></svg></button>
+  <div class="sp-toolstrip-rule" role="separator"></div>
+  <div class="sp-toolcolors">
+    <button type="button" class="sp-toolcolor sp-toolcolor--primary" style="background:#3D5A80" aria-label="Primary color #3D5A80" tabindex="-1"></button>
+    <button type="button" class="sp-toolcolor sp-toolcolor--secondary sp-toolcolor--clear" aria-label="Secondary color Transparent" tabindex="-1"></button>
+  </div>
+  <button type="button" class="sp-tool" aria-label="Swap colors" aria-keyshortcuts="X" title="Swap colors (X)" tabindex="-1"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 6.5a4 4 0 0 1 4-4h3M8.5 1l1.5 1.5L8.5 4M13 9.5a4 4 0 0 1-4 4H6M7.5 12l-1.5 1.5L7.5 15"/></svg></button>
+        </div>
+        <span class="sp-label">Paintbrush</span>
+        <div class="sp-toolopts" role="group" aria-label="Paintbrush options">
+          <label class="sp-toolopt">Size<span class="sp-field"><input value="12" aria-label="Size"><span class="sp-unit">px</span></span></label>
+          <label class="sp-toolopt">Hardness<span class="sp-field"><input value="100" aria-label="Hardness"><span class="sp-unit">%</span></span></label>
+          <label class="sp-check"><input type="checkbox" checked> Antialiasing</label>
+        </div>
+      </div>
+      <div class="sp-toolpanel-sec sp-toolpanel-sec--grow">
+        <span class="sp-label">Paint colors</span>
+        <div class="sp-paints" role="group" aria-label="Paint colors">
+      <button type="button" class="sp-paint" style="background:#FFFFFF" aria-label="Paint #FFFFFF" aria-pressed="false" tabindex="-1" title="#FFFFFF"></button>
+      <button type="button" class="sp-paint" style="background:#101E30" aria-label="Paint #101E30" aria-pressed="false" tabindex="-1" title="#101E30"></button>
+      <button type="button" class="sp-paint" style="background:#3D5A80" aria-label="Paint #3D5A80" aria-pressed="true" tabindex="0" title="#3D5A80"></button>
+      <button type="button" class="sp-paint" style="background:#98C1D9" aria-label="Paint #98C1D9" aria-pressed="false" tabindex="-1" title="#98C1D9"></button>
+      <button type="button" class="sp-paint" style="background:#E0FBFC" aria-label="Paint #E0FBFC" aria-pressed="false" tabindex="-1" title="#E0FBFC"></button>
+      <button type="button" class="sp-paint" style="background:#EE6C4D" aria-label="Paint #EE6C4D" aria-pressed="false" tabindex="-1" title="#EE6C4D"></button>
+      <button type="button" class="sp-paint" style="background:#F2A65A" aria-label="Paint #F2A65A" aria-pressed="false" tabindex="-1" title="#F2A65A"></button>
+      <button type="button" class="sp-paint" style="background:#293241" aria-label="Paint #293241" aria-pressed="false" tabindex="-1" title="#293241"></button>
+          <button type="button" class="sp-paint sp-paint--clear" aria-label="Paint Transparent" aria-pressed="false" tabindex="-1" title="Transparent"></button>
+          <button type="button" class="sp-paint" aria-label="Add a color" tabindex="-1" title="Add a color"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M3 8h10"/></svg></button>
+        </div>
+      </div>
+      <div class="sp-toolpanel-sec sp-toolpanel-sec--history">
+        <span class="sp-label">History</span>
+        <div class="sp-history" role="list" aria-label="History">
+          <div class="sp-history-step" role="listitem">Open</div>
+          <div class="sp-history-step" role="listitem">Paintbrush</div>
+          <div class="sp-history-step" role="listitem" aria-current="step">Eraser</div>
+          <div class="sp-history-step sp-history-step--undone" role="listitem">Paintbrush</div>
+        </div>
+      </div>
+    </div>
+    <div class="sp-toolpanel-body sp-toolpanel-body--ruled">
+      <div class="sp-toolpanel-sec sp-toolpanel-sec--effects">
+        <span class="sp-label">Effects</span>
+        <div class="sp-toolopts"><span class="sp-selectbox"><select class="sp-select" aria-label="Effect"><option>Noise reduction</option><option>Sharpen</option><option>Local contrast</option><option>Flatten shading</option><option selected>Make a color transparent</option><option>Replace a color</option></select></span><button type="button" class="sp-btn">Apply</button></div>
+        <div class="sp-toolopts" role="group" aria-label="Make a color transparent options">
+          <span class="sp-toolopt">Color<span class="sp-toolcolor-static" style="background:#E0FBFC" role="img" aria-label="Primary color #E0FBFC"></span></span>
+          <label class="sp-toolopt">Tolerance<span class="sp-field"><input value="12" aria-label="Tolerance"><span class="sp-unit">%</span></span></label>
+          <label class="sp-check"><input type="checkbox" checked> Background only</label>
+        </div>
+        <p class="sp-meta">Applies to the whole image. On Done the colors are chosen again, so removed and recolored colors reset.</p>
+      </div>
+      <div class="sp-toolpanel-sec sp-toolpanel-sec--grow">
+        <span class="sp-label">Clean-up</span>
+        <div class="sp-cleanup">
+          <div class="sp-slider">
+            <div class="sp-label"><span>Edge smoothing <span class="sp-help"><button type="button" class="sp-help-btn" aria-label="About Edge smoothing" aria-describedby="e1"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.5"/><path d="M6.2 6.2a1.9 1.9 0 0 1 3.6.8c0 1.3-1.8 1.6-1.8 2.8M8 11.6v.4"/></svg></button><span class="sp-help-tip" role="tooltip" id="e1">Lets stray pixels along an edge follow their neighbours, so a soft or JPG edge comes out clean. Higher also straightens a wide soft fade.</span></span></span><span class="sp-value">50%</span></div>
+            <input type="range" min="0" max="100" value="50" aria-label="Edge smoothing">
+          </div>
+          <div class="sp-slider">
+            <div class="sp-label"><span>Straighten outlines <span class="sp-help"><button type="button" class="sp-help-btn" aria-label="About Straighten outlines" aria-describedby="e2"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.5"/><path d="M6.2 6.2a1.9 1.9 0 0 1 3.6.8c0 1.3-1.8 1.6-1.8 2.8M8 11.6v.4"/></svg></button><span class="sp-help-tip" role="tooltip" id="e2">Straightens each color's outline, so the one-pixel bumps of a JPG edge go. Holes and the image's outline stay.</span></span></span><span class="sp-value">off</span></div>
+            <input type="range" min="0" max="100" value="0" aria-label="Straighten outlines">
+          </div>
+          <div class="sp-slider">
+            <div class="sp-label"><span>Detail <span class="sp-help"><button type="button" class="sp-help-btn" aria-label="About Detail" aria-describedby="e3"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.5"/><path d="M6.2 6.2a1.9 1.9 0 0 1 3.6.8c0 1.3-1.8 1.6-1.8 2.8M8 11.6v.4"/></svg></button><span class="sp-help-tip" role="tooltip" id="e3">Low merges small specks into their neighbours; high keeps small islands. In mm² on the model: 2 mm² at 0, 0.5 mm² at 50, none at 100.</span></span></span><span class="sp-value">50%</span></div>
+            <input type="range" min="0" max="100" value="50" aria-label="Detail">
+          </div>
+          <div class="sp-slider">
+            <div class="sp-label"><span>Minimum line width <span class="sp-help"><button type="button" class="sp-help-btn" aria-label="About Minimum line width" aria-describedby="e4"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.5"/><path d="M6.2 6.2a1.9 1.9 0 0 1 3.6.8c0 1.3-1.8 1.6-1.8 2.8M8 11.6v.4"/></svg></button><span class="sp-help-tip" role="tooltip" id="e4">Thickens lines thinner than this so they print, and folds small bits that are not lines into the color around them.</span></span></span><span class="sp-value">off</span></div>
+            <input type="range" min="0" max="1.2" value="0" aria-label="Minimum line width">
+          </div>
+        </div>
+        <p class="sp-meta">They work on the colors, not the pixels, so they show after Done.</p>
+      </div>
+    </div>
+  </section>
+</div>
+<!-- #77: the Magic wand at 1104px (its options fit the Tools section's 406px), the triangle selected (Global) and the selection drawn over the canvas as its pixel outline. -->
+<div class="sp-col" style="width:1104px;height:640px;border:1px solid var(--line)">
+  <header><span class="sp-row"><span class="sp-colhead">Image</span><span class="sp-badge sp-badge--a">A</span><span class="sp-label" style="color:var(--ink)">Icon.jpg</span></span></header>
+  <div class="sp-vp sp-vp--checker" style="flex:1;margin:var(--space-3);display:grid;place-items:center">
+    <svg width="240" height="240" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="3" fill="#3D5A80"/><path d="M12 5l5 9H7z" fill="#EE6C4D"/><rect x="9" y="15" width="6" height="3" fill="#E0FBFC"/></svg>
+    <svg width="240" height="240" viewBox="0 0 240 240" aria-hidden="true" style="position:absolute;left:50%;top:50%;margin:-120px 0 0 -120px"><path class="sp-selection sp-selection--under" d="M120 50 H130 V70 H140 V90 H150 V110 H160 V130 H170 V140 H70 V130 H80 V110 H90 V90 H100 V70 H110 V50 Z"/><path class="sp-selection sp-selection--ants" d="M120 50 H130 V70 H140 V90 H150 V110 H160 V130 H170 V140 H70 V130 H80 V110 H90 V90 H100 V70 H110 V50 Z"/></svg>
+    <div class="sp-vp-foot"><span></span><span>200%</span></div>
+  </div>
+  <section class="sp-toolpanel" aria-label="Edit pixels">
+    <header><span class="sp-colhead">Edit pixels · Image A</span>
+      <span class="sp-toolpanel-end"><button type="button" class="sp-btn sp-btn--ghost">Revert edits</button><button type="button" class="sp-btn">Done</button></span></header>
+    <div class="sp-toolpanel-body">
+      <div class="sp-toolpanel-sec">
+        <span class="sp-label">Tools</span>
+        <div class="sp-toolstrip" role="toolbar" aria-orientation="horizontal" aria-label="Tools">
+  <button type="button" class="sp-tool" aria-label="Pan" aria-keyshortcuts="H" title="Pan (H)" aria-pressed="false" tabindex="-1"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5 9V4.5a1 1 0 0 1 2 0V8M7 8V3.5a1 1 0 0 1 2 0V8M9 8V4.5a1 1 0 0 1 2 0V8M11 8V6a1 1 0 0 1 2 0v3.5A4.5 4.5 0 0 1 8.5 14H8c-1.5 0-2.4-.6-3.2-1.7L2.6 9.4a1 1 0 0 1 1.6-1.2L5 9"/></svg></button>
+  <button type="button" class="sp-tool" aria-label="Paintbrush" aria-keyshortcuts="B" title="Paintbrush (B)" aria-pressed="false" tabindex="-1"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M13.5 2.5 8.5 7.5M6.5 7.5l2 2M6.5 7.5c-1.7 0-3 1.3-3 3 0 1.2-.6 2.2-1.5 3h3c1.9 0 3.5-1.6 3.5-3.5"/></svg></button>
+  <button type="button" class="sp-tool" aria-label="Eraser" aria-keyshortcuts="E" title="Eraser (E)" aria-pressed="false" tabindex="-1"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M9 2.5l4.5 4.5-6.5 6.5H4.5l-2-2zM6 5.5l4.5 4.5M7 13.5h6.5"/></svg></button>
+  <button type="button" class="sp-tool" aria-label="Paint bucket" aria-keyshortcuts="F" title="Paint bucket (F)" aria-pressed="false" tabindex="-1"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M7 2.5l5.5 5.5-5 5L2 7.5zM2 7.5h10.5M13.5 10.5s1.5 1.6 1.5 2.5a1.5 1.5 0 0 1-3 0c0-.9 1.5-2.5 1.5-2.5"/></svg></button>
+  <button type="button" class="sp-tool" aria-label="Color picker" aria-keyshortcuts="K" title="Color picker (K)" aria-pressed="false" tabindex="-1"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10.5 2.5l3 3-1.5 1.5-3-3zM9 4l3 3-6.5 6.5H2.5v-3z"/></svg></button>
+  <div class="sp-toolstrip-rule" role="separator"></div>
+  <button type="button" class="sp-tool" aria-label="Rectangle select" aria-keyshortcuts="S" title="Rectangle select (S)" aria-pressed="false" tabindex="-1"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 2.5h3M7.5 2.5h1M10.5 2.5h3v3M13.5 7.5v1M13.5 10.5v3h-3M8.5 13.5h-1M5.5 13.5h-3v-3M2.5 8.5v-1M2.5 5.5v-3"/></svg></button>
+  <button type="button" class="sp-tool" aria-label="Ellipse select" aria-keyshortcuts="S" title="Ellipse select (S)" aria-pressed="false" tabindex="-1"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M13.4 8.8A5.5 5.5 0 0 1 12.4 11.3M11.3 12.4A5.5 5.5 0 0 1 8.8 13.4M7.2 13.4A5.5 5.5 0 0 1 4.7 12.4M3.6 11.3A5.5 5.5 0 0 1 2.6 8.8M2.6 7.2A5.5 5.5 0 0 1 3.6 4.7M4.7 3.6A5.5 5.5 0 0 1 7.2 2.6M8.8 2.6A5.5 5.5 0 0 1 11.3 3.6M12.4 4.7A5.5 5.5 0 0 1 13.4 7.2"/></svg></button>
+  <button type="button" class="sp-tool" aria-label="Lasso select" aria-keyshortcuts="S" title="Lasso select (S)" aria-pressed="false" tabindex="-1"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.5c3.3 0 6 1.6 6 3.5S11.3 9.5 8 9.5 2 7.9 2 6s2.7-3.5 6-3.5zM5 9c-.8.6-1.2 1.3-1 2 .3 1 1.5 1 1.8 2l-.3 1.5"/></svg></button>
+  <button type="button" class="sp-tool" aria-label="Magic wand" aria-keyshortcuts="S" title="Magic wand (S)" aria-pressed="true" tabindex="0"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 13.5 10 6M8.5 4.5l3 3M12.5 1.5v3M11 3h3M5 2v2M4 3h2"/></svg></button>
+  <button type="button" class="sp-tool" aria-label="Move selected pixels" aria-keyshortcuts="M" title="Move selected pixels (M)" aria-pressed="false" tabindex="-1"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.5v13M1.5 8h13M6 3.5l2-2 2 2M6 12.5l2 2 2-2M3.5 6l-2 2 2 2M12.5 6l2 2-2 2"/></svg></button>
+  <div class="sp-toolstrip-rule" role="separator"></div>
+  <div class="sp-toolcolors">
+    <button type="button" class="sp-toolcolor sp-toolcolor--primary" style="background:#3D5A80" aria-label="Primary color #3D5A80" tabindex="-1"></button>
+    <button type="button" class="sp-toolcolor sp-toolcolor--secondary sp-toolcolor--clear" aria-label="Secondary color Transparent" tabindex="-1"></button>
+  </div>
+  <button type="button" class="sp-tool" aria-label="Swap colors" aria-keyshortcuts="X" title="Swap colors (X)" tabindex="-1"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 6.5a4 4 0 0 1 4-4h3M8.5 1l1.5 1.5L8.5 4M13 9.5a4 4 0 0 1-4 4H6M7.5 12l-1.5 1.5L7.5 15"/></svg></button>
+        </div>
+        <span class="sp-label">Magic wand</span>
+        <div class="sp-toolopts" role="group" aria-label="Magic wand options">
+          <label class="sp-toolopt">Mode<span class="sp-selectbox"><select class="sp-select" aria-label="Mode"><option>Replace</option><option>Add</option><option>Subtract</option><option>Intersect</option></select></span></label>
+          <label class="sp-toolopt">Tolerance<span class="sp-field"><input value="20" aria-label="Tolerance"><span class="sp-unit">%</span></span></label>
+          <span class="sp-selectbox"><select class="sp-select" aria-label="Flood mode"><option>Contiguous</option><option selected>Global</option></select></span>
+        </div>
+      </div>
+      <div class="sp-toolpanel-sec sp-toolpanel-sec--grow">
+        <span class="sp-label">Paint colors</span>
+        <div class="sp-paints" role="group" aria-label="Paint colors">
+      <button type="button" class="sp-paint" style="background:#FFFFFF" aria-label="Paint #FFFFFF" aria-pressed="false" tabindex="-1" title="#FFFFFF"></button>
+      <button type="button" class="sp-paint" style="background:#101E30" aria-label="Paint #101E30" aria-pressed="false" tabindex="-1" title="#101E30"></button>
+      <button type="button" class="sp-paint" style="background:#3D5A80" aria-label="Paint #3D5A80" aria-pressed="true" tabindex="0" title="#3D5A80"></button>
+      <button type="button" class="sp-paint" style="background:#98C1D9" aria-label="Paint #98C1D9" aria-pressed="false" tabindex="-1" title="#98C1D9"></button>
+      <button type="button" class="sp-paint" style="background:#E0FBFC" aria-label="Paint #E0FBFC" aria-pressed="false" tabindex="-1" title="#E0FBFC"></button>
+      <button type="button" class="sp-paint" style="background:#EE6C4D" aria-label="Paint #EE6C4D" aria-pressed="false" tabindex="-1" title="#EE6C4D"></button>
+      <button type="button" class="sp-paint" style="background:#F2A65A" aria-label="Paint #F2A65A" aria-pressed="false" tabindex="-1" title="#F2A65A"></button>
+      <button type="button" class="sp-paint" style="background:#293241" aria-label="Paint #293241" aria-pressed="false" tabindex="-1" title="#293241"></button>
+          <button type="button" class="sp-paint sp-paint--clear" aria-label="Paint Transparent" aria-pressed="false" tabindex="-1" title="Transparent"></button>
+          <button type="button" class="sp-paint" aria-label="Add a color" tabindex="-1" title="Add a color"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M3 8h10"/></svg></button>
+        </div>
+      </div>
+      <div class="sp-toolpanel-sec sp-toolpanel-sec--history">
+        <span class="sp-label">History</span>
+        <div class="sp-history" role="list" aria-label="History">
+          <div class="sp-history-step" role="listitem">Open</div>
+          <div class="sp-history-step" role="listitem">Paintbrush</div>
+          <div class="sp-history-step" role="listitem">Rectangle select</div>
+          <div class="sp-history-step" role="listitem" aria-current="step">Magic wand</div>
+        </div>
+      </div>
+    </div>
+  </section>
+<!-- #78: Move selected pixels mid-drag at 1104px: the light bar lifted from the foot and floating at the image's middle, its old place clear (the checker), the outline moved with it, and the smart guides it snapped to (the image's centre lines), dashed focus across the canvas, no label. -->
+<div class="sp-col" style="width:1104px;height:640px;border:1px solid var(--line)">
+  <header><span class="sp-row"><span class="sp-colhead">Image</span><span class="sp-badge sp-badge--a">A</span><span class="sp-label" style="color:var(--ink)">Icon.jpg</span></span></header>
+  <div class="sp-vp sp-vp--checker" style="flex:1;margin:var(--space-3);display:grid;place-items:center">
+    <svg width="240" height="240" viewBox="0 0 24 24" aria-hidden="true"><defs><mask id="lifted"><rect width="24" height="24" fill="#fff"/><rect x="9" y="15" width="6" height="3" fill="#000"/></mask></defs><rect x="3" y="3" width="18" height="18" rx="3" fill="#3D5A80" mask="url(#lifted)"/><path d="M12 5l5 9H7z" fill="#EE6C4D"/><rect x="9" y="10.5" width="6" height="3" fill="#E0FBFC"/></svg>
+    <svg width="100%" height="100%" aria-hidden="true" style="position:absolute;inset:0"><line class="sp-gizmo-guide" x1="50%" y1="0" x2="50%" y2="100%"/><line class="sp-gizmo-guide" x1="0" y1="50%" x2="100%" y2="50%"/></svg>
+    <svg width="240" height="240" viewBox="0 0 240 240" aria-hidden="true" style="position:absolute;left:50%;top:50%;margin:-120px 0 0 -120px"><path class="sp-selection sp-selection--under" d="M90 105 H150 V135 H90 Z"/><path class="sp-selection sp-selection--ants" d="M90 105 H150 V135 H90 Z"/></svg>
+    <div class="sp-vp-foot"><span></span><span>200%</span></div>
+  </div>
+  <section class="sp-toolpanel" aria-label="Edit pixels">
+    <header><span class="sp-colhead">Edit pixels · Image A</span>
+      <span class="sp-toolpanel-end"><button type="button" class="sp-btn sp-btn--ghost">Revert edits</button><button type="button" class="sp-btn">Done</button></span></header>
+    <div class="sp-toolpanel-body">
+      <div class="sp-toolpanel-sec">
+        <span class="sp-label">Tools</span>
+        <div class="sp-toolstrip" role="toolbar" aria-orientation="horizontal" aria-label="Tools">
+  <button type="button" class="sp-tool" aria-label="Pan" aria-keyshortcuts="H" title="Pan (H)" aria-pressed="false" tabindex="-1"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5 9V4.5a1 1 0 0 1 2 0V8M7 8V3.5a1 1 0 0 1 2 0V8M9 8V4.5a1 1 0 0 1 2 0V8M11 8V6a1 1 0 0 1 2 0v3.5A4.5 4.5 0 0 1 8.5 14H8c-1.5 0-2.4-.6-3.2-1.7L2.6 9.4a1 1 0 0 1 1.6-1.2L5 9"/></svg></button>
+  <button type="button" class="sp-tool" aria-label="Paintbrush" aria-keyshortcuts="B" title="Paintbrush (B)" aria-pressed="false" tabindex="-1"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M13.5 2.5 8.5 7.5M6.5 7.5l2 2M6.5 7.5c-1.7 0-3 1.3-3 3 0 1.2-.6 2.2-1.5 3h3c1.9 0 3.5-1.6 3.5-3.5"/></svg></button>
+  <button type="button" class="sp-tool" aria-label="Eraser" aria-keyshortcuts="E" title="Eraser (E)" aria-pressed="false" tabindex="-1"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M9 2.5l4.5 4.5-6.5 6.5H4.5l-2-2zM6 5.5l4.5 4.5M7 13.5h6.5"/></svg></button>
+  <button type="button" class="sp-tool" aria-label="Paint bucket" aria-keyshortcuts="F" title="Paint bucket (F)" aria-pressed="false" tabindex="-1"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M7 2.5l5.5 5.5-5 5L2 7.5zM2 7.5h10.5M13.5 10.5s1.5 1.6 1.5 2.5a1.5 1.5 0 0 1-3 0c0-.9 1.5-2.5 1.5-2.5"/></svg></button>
+  <button type="button" class="sp-tool" aria-label="Color picker" aria-keyshortcuts="K" title="Color picker (K)" aria-pressed="false" tabindex="-1"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10.5 2.5l3 3-1.5 1.5-3-3zM9 4l3 3-6.5 6.5H2.5v-3z"/></svg></button>
+  <div class="sp-toolstrip-rule" role="separator"></div>
+  <button type="button" class="sp-tool" aria-label="Rectangle select" aria-keyshortcuts="S" title="Rectangle select (S)" aria-pressed="false" tabindex="-1"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 2.5h3M7.5 2.5h1M10.5 2.5h3v3M13.5 7.5v1M13.5 10.5v3h-3M8.5 13.5h-1M5.5 13.5h-3v-3M2.5 8.5v-1M2.5 5.5v-3"/></svg></button>
+  <button type="button" class="sp-tool" aria-label="Ellipse select" aria-keyshortcuts="S" title="Ellipse select (S)" aria-pressed="false" tabindex="-1"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M13.4 8.8A5.5 5.5 0 0 1 12.4 11.3M11.3 12.4A5.5 5.5 0 0 1 8.8 13.4M7.2 13.4A5.5 5.5 0 0 1 4.7 12.4M3.6 11.3A5.5 5.5 0 0 1 2.6 8.8M2.6 7.2A5.5 5.5 0 0 1 3.6 4.7M4.7 3.6A5.5 5.5 0 0 1 7.2 2.6M8.8 2.6A5.5 5.5 0 0 1 11.3 3.6M12.4 4.7A5.5 5.5 0 0 1 13.4 7.2"/></svg></button>
+  <button type="button" class="sp-tool" aria-label="Lasso select" aria-keyshortcuts="S" title="Lasso select (S)" aria-pressed="false" tabindex="-1"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.5c3.3 0 6 1.6 6 3.5S11.3 9.5 8 9.5 2 7.9 2 6s2.7-3.5 6-3.5zM5 9c-.8.6-1.2 1.3-1 2 .3 1 1.5 1 1.8 2l-.3 1.5"/></svg></button>
+  <button type="button" class="sp-tool" aria-label="Magic wand" aria-keyshortcuts="S" title="Magic wand (S)" aria-pressed="false" tabindex="-1"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 13.5 10 6M8.5 4.5l3 3M12.5 1.5v3M11 3h3M5 2v2M4 3h2"/></svg></button>
+  <button type="button" class="sp-tool" aria-label="Move selected pixels" aria-keyshortcuts="M" title="Move selected pixels (M)" aria-pressed="true" tabindex="0"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.5v13M1.5 8h13M6 3.5l2-2 2 2M6 12.5l2 2 2-2M3.5 6l-2 2 2 2M12.5 6l2 2-2 2"/></svg></button>
+  <div class="sp-toolstrip-rule" role="separator"></div>
+  <div class="sp-toolcolors">
+    <button type="button" class="sp-toolcolor sp-toolcolor--primary" style="background:#3D5A80" aria-label="Primary color #3D5A80" tabindex="-1"></button>
+    <button type="button" class="sp-toolcolor sp-toolcolor--secondary sp-toolcolor--clear" aria-label="Secondary color Transparent" tabindex="-1"></button>
+  </div>
+  <button type="button" class="sp-tool" aria-label="Swap colors" aria-keyshortcuts="X" title="Swap colors (X)" tabindex="-1"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 6.5a4 4 0 0 1 4-4h3M8.5 1l1.5 1.5L8.5 4M13 9.5a4 4 0 0 1-4 4H6M7.5 12l-1.5 1.5L7.5 15"/></svg></button>
+        </div>
+        <span class="sp-label">Move selected pixels</span>
+        <div class="sp-toolopts" role="group" aria-label="Move selected pixels options">
+          <span class="sp-selectbox"><select class="sp-select" aria-label="Move"><option selected>Selected pixels</option><option>Selection</option></select></span>
+        </div>
+      </div>
+      <div class="sp-toolpanel-sec sp-toolpanel-sec--grow">
+        <span class="sp-label">Paint colors</span>
+        <div class="sp-paints" role="group" aria-label="Paint colors">
+      <button type="button" class="sp-paint" style="background:#FFFFFF" aria-label="Paint #FFFFFF" aria-pressed="false" tabindex="-1" title="#FFFFFF"></button>
+      <button type="button" class="sp-paint" style="background:#101E30" aria-label="Paint #101E30" aria-pressed="false" tabindex="-1" title="#101E30"></button>
+      <button type="button" class="sp-paint" style="background:#3D5A80" aria-label="Paint #3D5A80" aria-pressed="true" tabindex="0" title="#3D5A80"></button>
+      <button type="button" class="sp-paint" style="background:#98C1D9" aria-label="Paint #98C1D9" aria-pressed="false" tabindex="-1" title="#98C1D9"></button>
+      <button type="button" class="sp-paint" style="background:#E0FBFC" aria-label="Paint #E0FBFC" aria-pressed="false" tabindex="-1" title="#E0FBFC"></button>
+      <button type="button" class="sp-paint" style="background:#EE6C4D" aria-label="Paint #EE6C4D" aria-pressed="false" tabindex="-1" title="#EE6C4D"></button>
+      <button type="button" class="sp-paint" style="background:#F2A65A" aria-label="Paint #F2A65A" aria-pressed="false" tabindex="-1" title="#F2A65A"></button>
+      <button type="button" class="sp-paint" style="background:#293241" aria-label="Paint #293241" aria-pressed="false" tabindex="-1" title="#293241"></button>
+          <button type="button" class="sp-paint sp-paint--clear" aria-label="Paint Transparent" aria-pressed="false" tabindex="-1" title="Transparent"></button>
+          <button type="button" class="sp-paint" aria-label="Add a color" tabindex="-1" title="Add a color"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M3 8h10"/></svg></button>
+        </div>
+      </div>
+      <div class="sp-toolpanel-sec sp-toolpanel-sec--history">
+        <span class="sp-label">History</span>
+        <div class="sp-history" role="list" aria-label="History">
+          <div class="sp-history-step" role="listitem">Open</div>
+          <div class="sp-history-step" role="listitem">Paintbrush</div>
+          <div class="sp-history-step" role="listitem" aria-current="step">Rectangle select</div>
+        </div>
+      </div>
+    </div>
+  </section>
+</div>
+<!-- The same at the narrowest, 764px (window-min 1100 less the rail and Layers; 760 with Projects open at 1280): the canvas, then the tools panel in place of Properties. -->
+<div class="sp-col" style="width:764px;height:640px;border:1px solid var(--line)">
+  <header><span class="sp-row"><span class="sp-colhead">Image</span><span class="sp-badge sp-badge--a">A</span><span class="sp-label" style="color:var(--ink)">Icon.jpg</span></span></header>
+  <div class="sp-vp sp-vp--checker" style="flex:1;margin:var(--space-3);display:grid;place-items:center">
+    <svg width="240" height="240" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="3" fill="#3D5A80"/><path d="M12 5l5 9H7z" fill="#EE6C4D"/><rect x="9" y="15" width="6" height="3" fill="#E0FBFC"/></svg>
+    <div class="sp-vp-foot"><span></span><span>200%</span></div>
+  </div>
+  <section class="sp-toolpanel" aria-label="Edit pixels">
+    <header><span class="sp-colhead">Edit pixels · Image A</span>
+      <span class="sp-toolpanel-end"><button type="button" class="sp-btn sp-btn--ghost">Revert edits</button><button type="button" class="sp-btn">Done</button></span></header>
+    <div class="sp-toolpanel-body">
+      <div class="sp-toolpanel-sec">
+        <span class="sp-label">Tools</span>
+        <div class="sp-toolstrip" role="toolbar" aria-orientation="horizontal" aria-label="Tools">
+  <button type="button" class="sp-tool" aria-label="Pan" aria-keyshortcuts="H" title="Pan (H)" aria-pressed="false" tabindex="-1"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5 9V4.5a1 1 0 0 1 2 0V8M7 8V3.5a1 1 0 0 1 2 0V8M9 8V4.5a1 1 0 0 1 2 0V8M11 8V6a1 1 0 0 1 2 0v3.5A4.5 4.5 0 0 1 8.5 14H8c-1.5 0-2.4-.6-3.2-1.7L2.6 9.4a1 1 0 0 1 1.6-1.2L5 9"/></svg></button>
+  <button type="button" class="sp-tool" aria-label="Paintbrush" aria-keyshortcuts="B" title="Paintbrush (B)" aria-pressed="true" tabindex="0"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M13.5 2.5 8.5 7.5M6.5 7.5l2 2M6.5 7.5c-1.7 0-3 1.3-3 3 0 1.2-.6 2.2-1.5 3h3c1.9 0 3.5-1.6 3.5-3.5"/></svg></button>
+  <button type="button" class="sp-tool" aria-label="Eraser" aria-keyshortcuts="E" title="Eraser (E)" aria-pressed="false" tabindex="-1"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M9 2.5l4.5 4.5-6.5 6.5H4.5l-2-2zM6 5.5l4.5 4.5M7 13.5h6.5"/></svg></button>
+  <button type="button" class="sp-tool" aria-label="Paint bucket" aria-keyshortcuts="F" title="Paint bucket (F)" aria-pressed="false" tabindex="-1"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M7 2.5l5.5 5.5-5 5L2 7.5zM2 7.5h10.5M13.5 10.5s1.5 1.6 1.5 2.5a1.5 1.5 0 0 1-3 0c0-.9 1.5-2.5 1.5-2.5"/></svg></button>
+  <button type="button" class="sp-tool" aria-label="Color picker" aria-keyshortcuts="K" title="Color picker (K)" aria-pressed="false" tabindex="-1"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10.5 2.5l3 3-1.5 1.5-3-3zM9 4l3 3-6.5 6.5H2.5v-3z"/></svg></button>
+  <div class="sp-toolstrip-rule" role="separator"></div>
+  <button type="button" class="sp-tool" aria-label="Rectangle select" aria-keyshortcuts="S" title="Rectangle select (S)" aria-pressed="false" tabindex="-1"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 2.5h3M7.5 2.5h1M10.5 2.5h3v3M13.5 7.5v1M13.5 10.5v3h-3M8.5 13.5h-1M5.5 13.5h-3v-3M2.5 8.5v-1M2.5 5.5v-3"/></svg></button>
+  <button type="button" class="sp-tool" aria-label="Ellipse select" aria-keyshortcuts="S" title="Ellipse select (S)" aria-pressed="false" tabindex="-1"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M13.4 8.8A5.5 5.5 0 0 1 12.4 11.3M11.3 12.4A5.5 5.5 0 0 1 8.8 13.4M7.2 13.4A5.5 5.5 0 0 1 4.7 12.4M3.6 11.3A5.5 5.5 0 0 1 2.6 8.8M2.6 7.2A5.5 5.5 0 0 1 3.6 4.7M4.7 3.6A5.5 5.5 0 0 1 7.2 2.6M8.8 2.6A5.5 5.5 0 0 1 11.3 3.6M12.4 4.7A5.5 5.5 0 0 1 13.4 7.2"/></svg></button>
+  <button type="button" class="sp-tool" aria-label="Lasso select" aria-keyshortcuts="S" title="Lasso select (S)" aria-pressed="false" tabindex="-1"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.5c3.3 0 6 1.6 6 3.5S11.3 9.5 8 9.5 2 7.9 2 6s2.7-3.5 6-3.5zM5 9c-.8.6-1.2 1.3-1 2 .3 1 1.5 1 1.8 2l-.3 1.5"/></svg></button>
+  <button type="button" class="sp-tool" aria-label="Magic wand" aria-keyshortcuts="S" title="Magic wand (S)" aria-pressed="false" tabindex="-1"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 13.5 10 6M8.5 4.5l3 3M12.5 1.5v3M11 3h3M5 2v2M4 3h2"/></svg></button>
+  <button type="button" class="sp-tool" aria-label="Move selected pixels" aria-keyshortcuts="M" title="Move selected pixels (M)" aria-pressed="false" tabindex="-1"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.5v13M1.5 8h13M6 3.5l2-2 2 2M6 12.5l2 2 2-2M3.5 6l-2 2 2 2M12.5 6l2 2-2 2"/></svg></button>
+  <div class="sp-toolstrip-rule" role="separator"></div>
+  <div class="sp-toolcolors">
+    <button type="button" class="sp-toolcolor sp-toolcolor--primary" style="background:#3D5A80" aria-label="Primary color #3D5A80" tabindex="-1"></button>
+    <button type="button" class="sp-toolcolor sp-toolcolor--secondary sp-toolcolor--clear" aria-label="Secondary color Transparent" tabindex="-1"></button>
+  </div>
+  <button type="button" class="sp-tool" aria-label="Swap colors" aria-keyshortcuts="X" title="Swap colors (X)" tabindex="-1"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 6.5a4 4 0 0 1 4-4h3M8.5 1l1.5 1.5L8.5 4M13 9.5a4 4 0 0 1-4 4H6M7.5 12l-1.5 1.5L7.5 15"/></svg></button>
+        </div>
+        <span class="sp-label">Paintbrush</span>
+        <div class="sp-toolopts" role="group" aria-label="Paintbrush options">
+          <label class="sp-toolopt">Size<span class="sp-field"><input value="12" aria-label="Size"><span class="sp-unit">px</span></span></label>
+          <label class="sp-toolopt">Hardness<span class="sp-field"><input value="100" aria-label="Hardness"><span class="sp-unit">%</span></span></label>
+          <label class="sp-check"><input type="checkbox" checked> Antialiasing</label>
+        </div>
+      </div>
+      <div class="sp-toolpanel-sec sp-toolpanel-sec--grow">
+        <span class="sp-label">Paint colors</span>
+        <div class="sp-paints" role="group" aria-label="Paint colors">
+      <button type="button" class="sp-paint" style="background:#FFFFFF" aria-label="Paint #FFFFFF" aria-pressed="false" tabindex="-1" title="#FFFFFF"></button>
+      <button type="button" class="sp-paint" style="background:#101E30" aria-label="Paint #101E30" aria-pressed="false" tabindex="-1" title="#101E30"></button>
+      <button type="button" class="sp-paint" style="background:#3D5A80" aria-label="Paint #3D5A80" aria-pressed="true" tabindex="0" title="#3D5A80"></button>
+      <button type="button" class="sp-paint" style="background:#98C1D9" aria-label="Paint #98C1D9" aria-pressed="false" tabindex="-1" title="#98C1D9"></button>
+      <button type="button" class="sp-paint" style="background:#E0FBFC" aria-label="Paint #E0FBFC" aria-pressed="false" tabindex="-1" title="#E0FBFC"></button>
+      <button type="button" class="sp-paint" style="background:#EE6C4D" aria-label="Paint #EE6C4D" aria-pressed="false" tabindex="-1" title="#EE6C4D"></button>
+      <button type="button" class="sp-paint" style="background:#F2A65A" aria-label="Paint #F2A65A" aria-pressed="false" tabindex="-1" title="#F2A65A"></button>
+      <button type="button" class="sp-paint" style="background:#293241" aria-label="Paint #293241" aria-pressed="false" tabindex="-1" title="#293241"></button>
+          <button type="button" class="sp-paint sp-paint--clear" aria-label="Paint Transparent" aria-pressed="false" tabindex="-1" title="Transparent"></button>
+          <button type="button" class="sp-paint" aria-label="Add a color" tabindex="-1" title="Add a color"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M3 8h10"/></svg></button>
+        </div>
+      </div>
+      <div class="sp-toolpanel-sec sp-toolpanel-sec--history">
+        <span class="sp-label">History</span>
+        <div class="sp-history" role="list" aria-label="History">
+          <div class="sp-history-step" role="listitem">Open</div>
+          <div class="sp-history-step" role="listitem">Paintbrush</div>
+          <div class="sp-history-step" role="listitem" aria-current="step">Eraser</div>
+          <div class="sp-history-step sp-history-step--undone" role="listitem">Paintbrush</div>
+        </div>
+      </div>
+    </div>
+    <div class="sp-toolpanel-body sp-toolpanel-body--ruled">
+      <div class="sp-toolpanel-sec sp-toolpanel-sec--effects">
+        <span class="sp-label">Effects</span>
+        <div class="sp-toolopts"><span class="sp-selectbox"><select class="sp-select" aria-label="Effect"><option selected>Noise reduction</option><option>Sharpen</option><option>Local contrast</option><option>Flatten shading</option><option>Make a color transparent</option><option>Replace a color</option></select></span><button type="button" class="sp-btn">Apply</button></div>
+        <div class="sp-toolopts" role="group" aria-label="Noise reduction options">
+          <span class="sp-selectbox"><select class="sp-select" aria-label="Method"><option selected>Bilateral</option><option>Guided</option><option>Median</option><option>Non-local means</option></select></span>
+          <label class="sp-toolopt">Level<span class="sp-field"><input value="30" aria-label="Level"></span></label>
+        </div>
+        <p class="sp-meta">Applies to the whole image. On Done the colors are chosen again, so removed and recolored colors reset.</p>
+      </div>
+      <div class="sp-toolpanel-sec sp-toolpanel-sec--grow">
+        <span class="sp-label">Clean-up</span>
+        <div class="sp-cleanup">
+          <div class="sp-slider">
+            <div class="sp-label"><span>Edge smoothing <span class="sp-help"><button type="button" class="sp-help-btn" aria-label="About Edge smoothing" aria-describedby="n1"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.5"/><path d="M6.2 6.2a1.9 1.9 0 0 1 3.6.8c0 1.3-1.8 1.6-1.8 2.8M8 11.6v.4"/></svg></button><span class="sp-help-tip" role="tooltip" id="n1">Lets stray pixels along an edge follow their neighbours, so a soft or JPG edge comes out clean. Higher also straightens a wide soft fade.</span></span></span><span class="sp-value">50%</span></div>
+            <input type="range" min="0" max="100" value="50" aria-label="Edge smoothing">
+          </div>
+          <div class="sp-slider">
+            <div class="sp-label"><span>Straighten outlines <span class="sp-help"><button type="button" class="sp-help-btn" aria-label="About Straighten outlines" aria-describedby="n2"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.5"/><path d="M6.2 6.2a1.9 1.9 0 0 1 3.6.8c0 1.3-1.8 1.6-1.8 2.8M8 11.6v.4"/></svg></button><span class="sp-help-tip" role="tooltip" id="n2">Straightens each color's outline, so the one-pixel bumps of a JPG edge go. Holes and the image's outline stay.</span></span></span><span class="sp-value">off</span></div>
+            <input type="range" min="0" max="100" value="0" aria-label="Straighten outlines">
+          </div>
+          <div class="sp-slider">
+            <div class="sp-label"><span>Detail <span class="sp-help"><button type="button" class="sp-help-btn" aria-label="About Detail" aria-describedby="n3"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.5"/><path d="M6.2 6.2a1.9 1.9 0 0 1 3.6.8c0 1.3-1.8 1.6-1.8 2.8M8 11.6v.4"/></svg></button><span class="sp-help-tip" role="tooltip" id="n3">Low merges small specks into their neighbours; high keeps small islands. In mm² on the model: 2 mm² at 0, 0.5 mm² at 50, none at 100.</span></span></span><span class="sp-value">50%</span></div>
+            <input type="range" min="0" max="100" value="50" aria-label="Detail">
+          </div>
+          <div class="sp-slider">
+            <div class="sp-label"><span>Minimum line width <span class="sp-help"><button type="button" class="sp-help-btn" aria-label="About Minimum line width" aria-describedby="n4"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.5"/><path d="M6.2 6.2a1.9 1.9 0 0 1 3.6.8c0 1.3-1.8 1.6-1.8 2.8M8 11.6v.4"/></svg></button><span class="sp-help-tip" role="tooltip" id="n4">Thickens lines thinner than this so they print, and folds small bits that are not lines into the color around them.</span></span></span><span class="sp-value">off</span></div>
+            <input type="range" min="0" max="1.2" value="0" aria-label="Minimum line width">
+          </div>
+        </div>
+        <p class="sp-meta">They work on the colors, not the pixels, so they show after Done.</p>
+      </div>
+    </div>
+  </section>
+</div>
+<!-- The states of one tool button. -->
+<div class="sp-row" style="gap:16px">
+  <div class="sp-stack" style="gap:8px;align-items:center"><button type="button" class="sp-tool" aria-label="Eraser" aria-keyshortcuts="E" title="Eraser (E)" aria-pressed="false" tabindex="-1"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M9 2.5l4.5 4.5-6.5 6.5H4.5l-2-2zM6 5.5l4.5 4.5M7 13.5h6.5"/></svg></button><span class="sp-label">Rest</span></div>
+  <div class="sp-stack" style="gap:8px;align-items:center"><button type="button" class="sp-tool is-hover" aria-label="Eraser" aria-keyshortcuts="E" title="Eraser (E)" aria-pressed="false" tabindex="-1"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M9 2.5l4.5 4.5-6.5 6.5H4.5l-2-2zM6 5.5l4.5 4.5M7 13.5h6.5"/></svg></button><span class="sp-label">Hover</span></div>
+  <div class="sp-stack" style="gap:8px;align-items:center"><button type="button" class="sp-tool is-pressed" aria-label="Eraser" aria-keyshortcuts="E" title="Eraser (E)" aria-pressed="false" tabindex="-1"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M9 2.5l4.5 4.5-6.5 6.5H4.5l-2-2zM6 5.5l4.5 4.5M7 13.5h6.5"/></svg></button><span class="sp-label">Pressed</span></div>
+  <div class="sp-stack" style="gap:8px;align-items:center"><button type="button" class="sp-tool" aria-label="Eraser" aria-keyshortcuts="E" title="Eraser (E)" aria-pressed="true" tabindex="-1"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M9 2.5l4.5 4.5-6.5 6.5H4.5l-2-2zM6 5.5l4.5 4.5M7 13.5h6.5"/></svg></button><span class="sp-label">Selected</span></div>
+  <div class="sp-stack" style="gap:8px;align-items:center"><button type="button" class="sp-tool is-focus" aria-label="Eraser" aria-keyshortcuts="E" title="Eraser (E)" aria-pressed="false" tabindex="-1"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M9 2.5l4.5 4.5-6.5 6.5H4.5l-2-2zM6 5.5l4.5 4.5M7 13.5h6.5"/></svg></button><span class="sp-label">Focus</span></div>
+  <div class="sp-stack" style="gap:8px;align-items:center"><button type="button" class="sp-tool" aria-label="Move selected pixels" aria-keyshortcuts="M" title="Move selected pixels (M)" aria-pressed="false" tabindex="-1" disabled><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.5v13M1.5 8h13M6 3.5l2-2 2 2M6 12.5l2 2 2-2M3.5 6l-2 2 2 2M12.5 6l2 2-2 2"/></svg></button><span class="sp-label">Disabled</span></div>
+</div>
+</div>
+</body>
+</html>

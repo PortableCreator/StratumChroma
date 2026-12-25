@@ -1,6 +1,6 @@
 package com.portablecreator.stratumchroma.app;
 
-/** Generated from design/tokens.json by scripts/tokens-javafx.mjs (npm run tokens:javafx). Do not edit. */
+/** Generated from design/tokens.json by java/tools (./gradlew :tools:tokens). Do not edit. */
 public final class Tokens {
     private Tokens() {}
 
@@ -54,4 +54,19 @@ public final class Tokens {
 
     /** Image + Properties: the selected layer alone, then its settings (#150). Fixed; Properties scrolls. */
     public static final double COL_IMAGE = 264;
+
+    /** Hover and segment changes: a control's fill eases to its new color. None under reduced motion. */
+    public static final double MOTION_HOVER = 120;
+
+    /** Something moving to a new place: the tour's cut-out between steps, the model view's presets and double-click reset, the model easing back from its render turn. At once under reduced motion. */
+    public static final double MOTION_MOVE = 150;
+
+    /** How long the pointer rests on a control before its tooltip (an icon button's name, a chip's color) shows. */
+    public static final double TIP_DELAY = 500;
+
+    /** How long the pointer rests on a HelpTip's button before its explanation shows: almost at once, since the button is there to be asked. */
+    public static final double HELP_DELAY = 150;
+
+    /** Panels changing size: opening and closing the image editor (#226). Ease-out; instant under reduced motion. */
+    public static final double MOTION_LAYOUT = 220;
 }

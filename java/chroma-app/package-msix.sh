@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # The Microsoft Store package of the JavaFX app (#166): package.sh's app image packed as an MSIX with
-# makeappx, under the identity Electron 0.4.0 shipped with (Partner Center > Product identity; see
-# electron-builder.yml). The Store signs it, so it is unsigned here and will not sideload as is.
-#   VERSION (default 0.5.0): must be above the last Store submission; MSIX wants four parts, .0 is added.
-#   Needs the Windows 10 SDK (makeappx). The tiles are icons/*.png (npm run icon renders them, committed).
+# makeappx, under the Store identity (Partner Center > Product identity; it lives here, in the manifest
+# below, the one 0.4.0 shipped with). The Store signs it, so it is unsigned here and will not sideload as is.
+#   VERSION (default 0.6.0): must be above the last Store submission; MSIX wants four parts, .0 is added.
+#   Needs the Windows 10 SDK (makeappx). The tiles are icons/*.png (./gradlew :tools:icon renders them, committed).
 set -euo pipefail
 cd "$(dirname "$0")"
-VERSION=${VERSION:-0.5.0}
+VERSION=${VERSION:-0.6.0}
 
 APPX_ASSETS=icons
 
@@ -20,7 +20,7 @@ rm -rf "$STAGE" && mkdir -p "$STAGE/assets"
 cp -r "$OUT/StratumChroma/." "$STAGE/"
 cp "$APPX_ASSETS"/*Logo.png "$STAGE/assets/"
 
-# The 0.4.0 manifest (electron-builder's), with the Java launcher at the root and .scproj opening in the app.
+# The Store manifest (0.4.0's), with the Java launcher at the root and .scproj opening in the app.
 cat > "$STAGE/AppxManifest.xml" <<EOF
 <?xml version="1.0" encoding="utf-8"?>
 <Package

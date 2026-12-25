@@ -10,7 +10,7 @@ java {
 
 repositories { mavenCentral() }
 
-// The app's state (#164 3b): the port of src/state/store.ts, with no UI toolkit, so it is tested headless.
+// The app's state (#164 3b): the port of Electron 0.4.0's src/state/store.ts (tag v0.4.0), with no UI toolkit, so it is tested headless.
 dependencies {
     api(project(":chroma-core"))
 

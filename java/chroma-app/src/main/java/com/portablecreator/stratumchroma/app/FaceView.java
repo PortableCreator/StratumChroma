@@ -14,6 +14,7 @@ import javafx.scene.Cursor;
 import javafx.scene.control.Label;
 import javafx.scene.image.Image;
 import javafx.scene.image.ImageView;
+import javafx.scene.image.WritableImage;
 import javafx.scene.input.KeyCode;
 import javafx.scene.input.MouseEvent;
 import javafx.scene.layout.Pane;
@@ -59,7 +60,10 @@ final class FaceView extends Region {
     private final Label guideValue = new Label();
 
     private boolean backFace;
-    private Image shownImage;
+    // The face as an image, kept for a focus going back to none, and the faded one, written over in place (#227).
+    private byte[] plainFor;
+    private Image plainImage;
+    private WritableImage fadedImage;
     /** Zoom (1 is the fit) and pan (screen px from the fitted place), and the area the picture fits in. */
     private double zoom = 1, panX, panY, fitK = 1, areaX, areaY, areaW = 1, areaH = 1;
     private static final double EDGE = 48;
@@ -177,8 +181,11 @@ final class FaceView extends Region {
         if (bytes != shownBytes || !java.util.Objects.equals(focus, shownFocus)) {
             shownBytes = bytes;
             shownFocus = focus;
-            shownImage = bytes == null ? null : Pix.image(focus == null ? bytes : faded(bytes, focus), r.view.width, r.view.height);
-            pic.setImage(shownImage);
+            if (bytes != plainFor) {
+                plainFor = bytes;
+                plainImage = bytes == null ? null : Pix.image(bytes, r.view.width, r.view.height);
+            }
+            pic.setImage(focus == null || plainImage == null ? plainImage : faded(bytes, focus, r.view.width, r.view.height));
         }
         // Armed, the face is a color to pick: the box steps aside and the pointer is a crosshair.
         overlay.setMouseTransparent(st.picking() != null || st.altHeld());
@@ -367,13 +374,20 @@ final class FaceView extends Region {
         });
     }
 
-    /** The face with every pixel but `keep`'s at 15% (#42). */
-    private static byte[] faded(byte[] rgba, Types.RGB keep) {
-        byte[] out = rgba.clone();
-        for (int i = 0; i < out.length; i += 4)
-            if ((out[i] & 255) != keep.r() || (out[i + 1] & 255) != keep.g() || (out[i + 2] & 255) != keep.b())
-                out[i + 3] = (byte) Math.round((out[i + 3] & 255) * 0.15);
-        return out;
+    /** The face with every pixel but `keep`'s at 15% (#42), into the last faded image when it is that size. */
+    private Image faded(byte[] rgba, Types.RGB keep, int w, int h) {
+        if (fadedImage == null || fadedImage.getWidth() != w || fadedImage.getHeight() != h) fadedImage = new WritableImage(w, h);
+        int rgb = keep.r() << 16 | keep.g() << 8 | keep.b();
+        int[] line = new int[w];
+        var writer = fadedImage.getPixelWriter();
+        for (int y = 0; y < h; y++) {
+            for (int x = 0, i = y * w * 4; x < w; x++, i += 4) {
+                int c = (rgba[i] & 255) << 16 | (rgba[i + 1] & 255) << 8 | (rgba[i + 2] & 255), a = rgba[i + 3] & 255;
+                line[x] = (c == rgb ? a : (int) Math.round(a * 0.15)) << 24 | c;
+            }
+            writer.setPixels(0, y, w, 1, javafx.scene.image.PixelFormat.getIntArgbInstance(), line, 0, w);
+        }
+        return fadedImage;
     }
 
     /** Armed (#56): the row color under the pointer, exactly, as the face draws the rows' own colors. */

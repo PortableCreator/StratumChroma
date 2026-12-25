@@ -135,6 +135,9 @@ public final class Pipeline {
         public Map<String, LayerInfo> layers;
         public Size bFit;
         public Size aFit;
+        /** A's printed part in its source pixels (`cropA`), stretched to the face; null with a Shape. Not a public field: Electron had none, so the golden results carry none. */
+        private Compose.PixelBox aCrop;
+        public Compose.PixelBox aCrop() { return aCrop; }
         public double aAspect;
         public ViewFaces view;
         public double elapsedMs;
@@ -147,7 +150,7 @@ public final class Pipeline {
             clusterCount = r.clusterCount; clusters = r.clusters; printed = r.printed; cleared = r.cleared;
             depthBlocked = r.depthBlocked; backing = r.backing; backFill = r.backFill; backFillShare = r.backFillShare;
             backFillFrom = r.backFillFrom; bReverse = r.bReverse; placement = r.placement; mirror = r.mirror;
-            placements = r.placements; aColors = r.aColors; layers = r.layers; bFit = r.bFit; aFit = r.aFit;
+            placements = r.placements; aColors = r.aColors; layers = r.layers; bFit = r.bFit; aFit = r.aFit; aCrop = r.aCrop;
             aAspect = r.aAspect; view = r.view; elapsedMs = r.elapsedMs; warnings = r.warnings;
         }
     }
@@ -192,6 +195,8 @@ public final class Pipeline {
         public List<Integer> paletteLive;
         /** the images as loaded, before any color was made transparent (#44) */
         public Originals originals;
+        /** the images before an edit (#76): the palette is chosen from these; null when nothing is edited */
+        public Originals unedited;
 
         public PipelineInput(RawImage a, Map<String, RawImage> added, RawImage b, Settings settings) {
             this.a = a;
@@ -209,6 +214,7 @@ public final class Pipeline {
             c.printed = printed;
             c.paletteLive = paletteLive;
             c.originals = originals;
+            c.unedited = unedited;
             return c;
         }
     }
@@ -706,8 +712,20 @@ public final class Pipeline {
         for (AddedImage e : s0.added()) allKeys.addAll(e.cleanup().transparent());
         // Transparent colors (#38): the palette comes from the images as they are, then each image's keyed
         // clusters go clear and the run repeats on that palette, so clearing a color only takes it away.
-        if (raw.palette == null && (!ca.transparent().isEmpty() || anyLayer(inRun, c -> !c.transparent().isEmpty()))) {
-            Plain pc = plainClusters(raw);
+        // An edited image (#76) is matched against the original's palette, so its colors and ids survive the edit.
+        if (raw.palette == null && (raw.unedited != null || !ca.transparent().isEmpty() || anyLayer(inRun, c -> !c.transparent().isEmpty()))) {
+            PipelineInput from = raw;
+            if (raw.unedited != null) {
+                from = raw.copy();
+                from.unedited = null;
+                if (raw.unedited.a() != null) from.a = raw.unedited.a();
+                from.added = new LinkedHashMap<>();
+                for (Map.Entry<String, RawImage> en : raw.added.entrySet()) {
+                    RawImage u = raw.unedited.added() == null ? null : raw.unedited.added().get(en.getKey());
+                    from.added.put(en.getKey(), u != null ? u : en.getValue());
+                }
+            }
+            Plain pc = plainClusters(from);
             Set<Integer> gone = Transparent.keyedClusters(pc.printed(), allKeys);
             UnaryOperator<ImageResult> withCleared = r -> {
                 List<Cleared> cleared = new ArrayList<>();
@@ -990,6 +1008,10 @@ public final class Pipeline {
                 Set<Integer> cleared = Transparent.keyedClusters(input.printed != null ? input.printed : input.palette, allKeys);
                 removedSet.addAll(Transparent.blendsOfCleared(input.palette, cleared, input.paletteLive));
             }
+            // An edit (#76) keeps the original's palette: a cluster its clean-up folded away stays away, or a new
+            // edge with no blend of its own takes other edges' blends and they come back as rows.
+            if (raw.unedited != null && input.palette != null && input.paletteLive != null)
+                for (int c = 0; c < input.palette.size(); c++) if (!input.paletteLive.contains(c)) removedSet.add(c);
             Originals o = raw.originals;
             PipelineInput loaded;
             if (o != null) {
@@ -1208,6 +1230,7 @@ public final class Pipeline {
                 r.bFit = bLayer != null ? bLayer.fit : null;
                 r.aAspect = mesh.aSize().h() / mesh.aSize().w();
                 r.aFit = aFit;
+                r.aCrop = mesh.cropA();
                 r.view = view;
                 r.elapsedMs = System.nanoTime() / 1e6 - started;
                 r.warnings = new ArrayList<>(warnings);

@@ -1,5 +1,6 @@
 package com.portablecreator.stratumchroma.app;
 
+import com.portablecreator.stratumchroma.core.PixelEdit;
 import com.portablecreator.stratumchroma.core.Types;
 import com.portablecreator.stratumchroma.core.Types.AddedImage;
 import com.portablecreator.stratumchroma.core.Types.PaletteEntry;
@@ -30,7 +31,7 @@ import java.util.zip.ZipInputStream;
 
 /**
  * Gate 3's regression run (#164): the 33 checks Electron 0.4.0 passed before its release (its regress.cjs and
- * regress2.cjs), against the JavaFX app. It drives the real window: the app state's actions, the keys through the
+ * regress2.cjs), then the Alt eyedropper and the image editor (#76), against the JavaFX app. It drives the real window: the app state's actions, the keys through the
  * scene (Alt+Down, Ctrl+Z, Ctrl+S), the tour's sample button; only the file pickers and the save question are
  * scripted (FxPlatform's queues), since a test cannot click native dialogs. Prints PASS / FAIL per check and exits
  * 0 when all pass. `--regress <outdir> <ChessKids.png> <Icon.jpg> <logo.jpg>`
@@ -73,7 +74,7 @@ final class Regress {
         Thread.sleep(300);
         int quiet = 0;
         for (int i = 0; i < 600 && quiet < 2; i++) {
-            boolean idle = fx(() -> !st.running() && !st.exporting() && (st.images().a() == null || st.result() != null));
+            boolean idle = fx(() -> !st.running() && !st.exporting() && !st.busy() && (st.images().a() == null || st.result() != null));
             quiet = idle ? quiet + 1 : 0;
             Thread.sleep(idle ? 500 : 100);
         }
@@ -82,8 +83,20 @@ final class Regress {
     private void await(CompletableFuture<?> f) throws Exception { f.get(); settle(); }
 
     private void key(Node target, KeyCode code, boolean shortcut, boolean shift, boolean alt) throws Exception {
-        fx(() -> Event.fireEvent(target, new KeyEvent(KeyEvent.KEY_PRESSED, "", "", code, shift, shortcut, alt, false)));
+        // JavaFX's shortcut is Meta (Cmd) on macOS, Control elsewhere
+        boolean mac = System.getProperty("os.name", "").startsWith("Mac");
+        fx(() -> Event.fireEvent(target, new KeyEvent(KeyEvent.KEY_PRESSED, "", "", code, shift, shortcut && !mac, alt, shortcut && mac)));
         settle();
+    }
+
+    /** Equal images, where a clear pixel's color does not count (a PNG need not keep it). */
+    private static boolean samePixels(byte[] a, byte[] b) {
+        if (a.length != b.length) return false;
+        for (int i = 0; i < a.length; i += 4) {
+            if (a[i + 3] != b[i + 3]) return false;
+            if (a[i + 3] != 0 && (a[i] != b[i] || a[i + 1] != b[i + 1] || a[i + 2] != b[i + 2])) return false;
+        }
+        return true;
     }
 
     /** The layer rows top to bottom, as letters ("C B A"). */
@@ -114,7 +127,12 @@ final class Regress {
     private interface Step { void run() throws Exception; }
 
     private void step(String name, Step s) {
-        try { s.run(); } catch (Throwable e) { check(name, false, "threw: " + String.valueOf(e).split("\n")[0]); }
+        try { s.run(); } catch (Throwable e) {
+            check(name, false, "threw: " + String.valueOf(e).split("\n")[0]);
+            // The whole trace, causes included: a race seen once in CI is otherwise only its first line.
+            e.printStackTrace(System.out);
+            System.out.flush();
+        }
     }
 
     private static Map<String, byte[]> unzip(Path p) throws Exception {
@@ -127,6 +145,25 @@ final class Regress {
             }
         }
         return m;
+    }
+
+    /** On screen: it and every parent visible. */
+    private static boolean shown(Node n) {
+        for (Node p = n; p != null; p = p.getParent()) if (!p.isVisible()) return false;
+        return n.getScene() != null;
+    }
+
+    private static long count(byte[] index, int id) {
+        long n = 0;
+        for (byte b : index) if ((b & 0xff) == id) n++;
+        return n;
+    }
+
+    /** Pixels under alpha 128. */
+    private static long clearCount(byte[] rgba) {
+        long n = 0;
+        for (int i = 3; i < rgba.length; i += 4) if ((rgba[i] & 0xff) < 128) n++;
+        return n;
     }
 
     private static String text(byte[] b) { return new String(b, StandardCharsets.UTF_8); }
@@ -153,6 +190,17 @@ final class Regress {
             if (sample != null) fx(() -> ((javafx.scene.control.Button) sample).fire());
             settle();
             check("tour: Use a sample image loads image A", rows().equals("A"), rows());
+            // Every step's target is on screen with an image loaded; each step's picture goes to the output folder.
+            List<String> seen = new ArrayList<>();
+            for (int i = 0; i < Tour.STEPS.size() && fx(tour::running); i++) {
+                seen.add(fx(tour::shownTitle) + " (" + fx(tour::shownCount) + ")");
+                Thread.sleep(400); // the cut-out's glide
+                int n = i + 1;
+                fx(() -> { javax.imageio.ImageIO.write(App.toBuffered(scene.snapshot(null)), "png", out.resolve("tour-" + n + ".png").toFile()); return null; });
+                if (i < Tour.STEPS.size() - 1) key(scene.getRoot(), KeyCode.RIGHT, false, false, false);
+            }
+            check("the tour shows all " + Tour.STEPS.size() + " steps with an image", seen.size() == Tour.STEPS.size()
+                    && seen.getLast().endsWith("(" + Tour.STEPS.size() + " of " + Tour.STEPS.size() + ")"), String.join(", ", seen));
             key(scene.getRoot(), KeyCode.ESCAPE, false, false, false);
             check("Esc skips the tour", !fx(tour::running));
         });
@@ -162,8 +210,10 @@ final class Regress {
             await(fx(st::newProject));
             fx(() -> bench.addFiles(List.of(chessKids)));
             settle();
-            String p = pal();
-            check("ChessKids loads as A with a palette", rows().equals("A") && p.split(" ").length >= 2, p.split(" ").length + " colors");
+            String p = pal(), layers = rows();
+            // The layer rows too: a CI flake (run 48) failed here with only the color count to go on.
+            check("ChessKids loads as A with a palette", layers.equals("A") && p.split(" ").length >= 2,
+                    "layer rows \"" + layers + "\", " + p.split(" ").length + " colors");
         });
 
         step("alt eyedropper", () -> {
@@ -250,23 +300,80 @@ final class Regress {
             check("palette ids survive reorder and undo", pal().equals(p0[0]));
         });
 
+        // #76 E8: transparent colors are the editor's Make a color transparent, here with Background only on B, and an
+        // effect is one History step: Apply, then Ctrl+Z in the editor takes it back.
         step("transparent", () -> {
             String b = fx(() -> st.settings().added().getFirst().id());
             fx(() -> st.setPlacement("merge", b));
             settle();
-            String hex = fx(() -> {
-                var info = st.result().layers.get(b);
-                for (PaletteEntry p : st.result().palette) if (info != null && info.colors().contains(p.index()) && p.base() == null) return p.center();
-                return null;
+            int past = fx(() -> st.past().size());
+            fx(() -> st.selectSide(b));
+            settle();
+            Node edit = fx(() -> scene.getRoot().lookupAll(".button").stream()
+                    .filter(n -> n instanceof javafx.scene.control.Button x && "Edit pixels".equals(x.getText())).findFirst().orElse(null));
+            if (edit != null) fx(() -> ((javafx.scene.control.Button) edit).fire());
+            settle();
+            check("Edit pixels opens the editor on B", fx(() -> b.equals(st.editingKey())), edit == null ? "no Edit pixels button" : "");
+            byte[] opened = fx(() -> bench.editor.copy().data().clone());
+            fx(() -> {
+                PixelEditor ed = bench.editor;
+                byte[] d = ed.copy().data();
+                // the color at B's corner, so the flood from the border reaches it
+                ed.primary = com.portablecreator.stratumchroma.core.Color.toHex(d[0] & 0xff, d[1] & 0xff, d[2] & 0xff).toUpperCase();
+                ed.fx = PixelEditor.Fx.TRANSPARENT;
+                ed.fxBackgroundOnly = true;
             });
-            fx(() -> st.toggleTransparent(b, List.of(hex)));
+            fx(() -> bench.editor.applyEffect(bench.editor.effectNow())).get(60, java.util.concurrent.TimeUnit.SECONDS);
+            byte[] cleared = fx(() -> bench.editor.copy().data().clone());
+            String name = fx(() -> bench.editor.steps().get(bench.editor.current()).name());
+            check("Make a color transparent with Background only clears B's border color as one History step",
+                    "Make a color transparent".equals(name) && clearCount(cleared) > clearCount(opened)
+                            && fx(() -> bench.editor.effects().size() == 1 && Boolean.TRUE.equals(bench.editor.effects().getFirst().backgroundOnly())),
+                    name + ", " + clearCount(opened) + " -> " + clearCount(cleared) + " clear px");
+            key(scene.getRoot(), KeyCode.Z, true, false, false);
+            check("Ctrl+Z in the editor takes the effect back", fx(() -> java.util.Arrays.equals(opened, bench.editor.copy().data()) && bench.editor.effects().isEmpty()));
+            key(scene.getRoot(), KeyCode.Y, true, false, false);
+            Node done = fx(() -> bench.editor.panel().lookupAll(".button").stream()
+                    .filter(n -> n instanceof javafx.scene.control.Button x && "Done".equals(x.getText())).findFirst().orElse(null));
+            if (done != null) fx(() -> ((javafx.scene.control.Button) done).fire());
             settle();
-            check("a transparent color can be set on B", fx(() -> Types.layerOf(st.settings(), b).cleanup().transparent().size()) == 1);
-            fx(() -> st.patchCleanup(b, "backgroundOnly", true));
+            check("Done keeps it as B's effect, one app undo step", fx(() -> !st.isEditing() && st.effectsOf(b).size() == 1
+                    && "transparent".equals(st.effectsOf(b).getFirst().kind()) && st.past().size() == past + 1), fx(() -> st.effectsOf(b).toString()));
+            key(scene.getRoot(), KeyCode.Z, true, false, false);
             settle();
-            check("Background only clears B's transparent colors (#145)", fx(() -> Types.layerOf(st.settings(), b).cleanup().transparent().isEmpty()));
-            fx(() -> st.patchCleanup(b, "backgroundOnly", false));
+            check("Ctrl+Z after Done takes B's transparent color back", fx(() -> st.editedOf(b) == null && st.effectsOf(b).isEmpty()));
+        });
+
+        // #256: a click on another layer's row while editing asks to keep the edits, then edits that image.
+        step("switch layers", () -> {
+            String b = fx(() -> st.settings().added().getFirst().id());
+            int past = fx(() -> st.past().size());
+            check("the editor opens on B", fx(() -> st.beginEdit(b)));
             settle();
+            fx(() -> {
+                PixelEditor ed = bench.editor;
+                int cx = ed.copy().width() / 2, cy = ed.copy().height() / 2;
+                ed.strokeBegin(cx, cy, false);
+                ed.strokeTo(cx + 10, cy);
+                ed.strokeEnd();
+            });
+            int asked = platform.asked;
+            platform.scriptedAnswers.add("keep");
+            fx(() -> {
+                Node row = scene.getRoot().lookup(".layer-list").lookupAll(".layer-row").stream()
+                        .filter(r -> "a".equals(r.getUserData())).findFirst().orElseThrow();
+                row.getOnMouseClicked().handle(null);
+            });
+            settle();
+            check("A's row asks, and Keep edits keeps B's stroke as one step and edits A", platform.asked == asked + 1
+                    && fx(() -> "a".equals(st.editingKey()) && "a".equals(bench.editor.key()) && st.editedOf(b) != null && st.past().size() == past + 1),
+                    fx(() -> st.editingKey() + ", " + (st.past().size() - past) + " steps"));
+            fx(() -> bench.editor.done());
+            settle();
+            check("Done on A unchanged adds no step", fx(() -> !st.isEditing() && st.past().size() == past + 1));
+            key(scene.getRoot(), KeyCode.Z, true, false, false);
+            settle();
+            check("Ctrl+Z takes B's kept stroke back", fx(() -> st.editedOf(b) == null));
         });
 
         String[] saved = new String[2];
@@ -274,7 +381,6 @@ final class Regress {
             Path proj = file("a.scproj");
             platform.scriptedPaths.add(proj);
             key(scene.getRoot(), KeyCode.S, true, false, false);
-            for (int i = 0; i < 50 && !Files.exists(proj); i++) Thread.sleep(100);
             settle();
             var doc = new com.fasterxml.jackson.databind.ObjectMapper().readTree(proj.toFile());
             check("Ctrl+S saves a version 2 project with both added images", doc.path("version").asInt() == 2 && doc.path("images").path("added").size() == 2,
@@ -342,13 +448,153 @@ final class Regress {
             settle();
         });
 
+        // Noise reduction is an editor effect (#76 E8): each method at 60, Done, then the app's undo.
         step("noise reduction", () -> {
             for (String m : List.of("bilateral", "guided", "median", "nlmeans")) {
-                fx(() -> st.patchCleanup("a", Map.of("noise", 60.0, "noiseMethod", m)));
+                fx(() -> st.beginEdit("a"));
+                settle();
+                fx(() -> {
+                    PixelEditor ed = bench.editor;
+                    ed.fx = PixelEditor.Fx.NOISE;
+                    ed.noiseMethod = m;
+                    ed.fxLevels[PixelEditor.Fx.NOISE.ordinal()] = 60;
+                });
+                fx(() -> bench.editor.applyEffect(bench.editor.effectNow())).get(60, java.util.concurrent.TimeUnit.SECONDS);
+                fx(() -> bench.editor.done());
                 settle();
                 int n = fx(() -> st.result().palette.size());
-                check("Noise reduction " + m + " at 60 gives a palette", n >= 2, n + " colors");
+                boolean kept = fx(() -> st.effectsOf("a").equals(List.of(com.portablecreator.stratumchroma.core.Effects.Effect.noise(60, m))));
+                check("Noise reduction " + m + " at 60 in the editor gives a palette", kept && n >= 2, n + " colors");
+                key(scene.getRoot(), KeyCode.Z, true, false, false);
+                settle();
             }
+        });
+
+        // #76: the image editor on A, a Brush stroke in a palette color, Done, the app's undo, and the project.
+        step("image editor", () -> {
+            fx(() -> st.selectSide("a"));
+            settle();
+            String p1 = pal();
+            byte[] face0 = fx(() -> st.result().faceA.index().clone());
+            int past = fx(() -> st.past().size());
+            Node edit = fx(() -> scene.getRoot().lookupAll(".button").stream()
+                    .filter(n -> n instanceof javafx.scene.control.Button b && "Edit pixels".equals(b.getText())).findFirst().orElse(null));
+            if (edit != null) fx(() -> ((javafx.scene.control.Button) edit).fire());
+            settle();
+            check("Edit pixels opens the editor on A and hides the model", fx(() -> "a".equals(st.editingKey())
+                    && scene.getRoot().lookupAll(".face").stream().noneMatch(Regress::shown)), edit == null ? "no Edit pixels button" : "");
+            PaletteEntry paint = fx(() -> st.result().palette.stream().filter(p -> p.base() == null).reduce((a, b) -> b).orElseThrow());
+            byte[] opened = fx(() -> bench.editor.copy().data().clone());
+            fx(() -> {
+                PixelEditor ed = bench.editor;
+                var img = ed.copy();
+                ed.select(PixelEditor.Tool.BRUSH);
+                ed.primary = paint.hex().toUpperCase();
+                ed.size = Math.max(8, img.height() / 8.0);
+                ed.strokeBegin(img.width() * 0.1, img.height() * 0.5, false);
+                ed.strokeTo(img.width() * 0.9, img.height() * 0.5);
+                ed.strokeEnd();
+            });
+            byte[] stroked = fx(() -> bench.editor.copy().data().clone());
+            key(scene.getRoot(), KeyCode.Z, true, false, false);
+            boolean undone = fx(() -> java.util.Arrays.equals(opened, bench.editor.copy().data()) && st.isEditing());
+            key(scene.getRoot(), KeyCode.Y, true, false, false);
+            check("Ctrl+Z and Ctrl+Y in the editor walk its own History", undone && fx(() -> java.util.Arrays.equals(stroked, bench.editor.copy().data())));
+            Node done = fx(() -> bench.editor.panel().lookupAll(".button").stream()
+                    .filter(n -> n instanceof javafx.scene.control.Button b && "Done".equals(b.getText())).findFirst().orElse(null));
+            if (done != null) fx(() -> ((javafx.scene.control.Button) done).fire());
+            settle();
+            check("Done closes the editor as one app undo step", fx(() -> !st.isEditing() && st.past().size() == past + 1 && st.editedOf("a") != null),
+                    fx(() -> (st.past().size() - past) + " steps"));
+            String p2 = pal();
+            // the palette is the original's: the same ids and hexes (the stroke paints over no whole color)
+            boolean kept = java.util.Set.of(p1.split(" ")).equals(java.util.Set.of(p2.split(" ")));
+            check("an edit keeps the palette's ids and hexes", kept, p1 + " / " + p2);
+            byte[] face1 = fx(() -> st.result().faceA.index().clone());
+            int id = paint.index();
+            long n0 = count(face0, id), n1 = count(face1, id);
+            check("the face shows the paint where painted", n1 > n0, paint.hex() + ": " + n0 + " -> " + n1 + " cells");
+            key(scene.getRoot(), KeyCode.Z, true, false, false);
+            check("Ctrl+Z restores the unedited face", fx(() -> st.editedOf("a") == null && java.util.Arrays.equals(face0, st.result().faceA.index())));
+            key(scene.getRoot(), KeyCode.Y, true, false, false);
+            check("Ctrl+Y redoes the edit", fx(() -> st.editedOf("a") != null && java.util.Arrays.equals(face1, st.result().faceA.index())));
+            // Ctrl+S saves to the project opened above, with no dialog
+            Path proj = file("a.scproj");
+            key(scene.getRoot(), KeyCode.S, true, false, false);
+            settle();
+            var doc = new com.fasterxml.jackson.databind.ObjectMapper().readTree(proj.toFile());
+            check("a project with an edit saves as version 3", doc.path("version").asInt() == 3, "version " + doc.path("version").asInt());
+            await(fx(st::newProject));
+            platform.scriptedPaths.add(proj);
+            await(fx(st::openProject));
+            check("reopening it brings the edit back", fx(() -> st.editedOf("a") != null && java.util.Arrays.equals(stroked, st.editedOf("a").data())
+                    && java.util.Arrays.equals(face1, st.result().faceA.index())));
+        });
+
+        // #77 "Done when": a fill, a magic-wand delete and Ctrl+I then Delete, through Done, save and open, keep the palette and settings.
+        step("image editor selections", () -> {
+            fx(() -> st.selectSide("a"));
+            settle();
+            String p1 = pal();
+            var settings1 = fx(st::settings);
+            var overrides1 = fx(() -> new java.util.HashMap<>(st.overrides()));
+            Node edit = fx(() -> scene.getRoot().lookupAll(".button").stream()
+                    .filter(n -> n instanceof javafx.scene.control.Button b && "Edit pixels".equals(b.getText())).findFirst().orElse(null));
+            if (edit != null) fx(() -> ((javafx.scene.control.Button) edit).fire());
+            settle();
+            check("Edit pixels opens the editor again", fx(() -> "a".equals(st.editingKey())), edit == null ? "no Edit pixels button" : "");
+            fx(() -> {
+                PixelEditor ed = bench.editor;
+                var img = ed.copy();
+                int w = img.width(), h = img.height(), r = Math.max(4, Math.min(w, h) / 20);
+                // the bucket in a palette color other than the pixel's, clipped to a small box at the centre
+                int i = (h / 2 * w + w / 2) * 4;
+                String under = com.portablecreator.stratumchroma.core.Color.toHex(img.data()[i] & 0xff, img.data()[i + 1] & 0xff, img.data()[i + 2] & 0xff);
+                ed.primary = st.result().palette.stream().filter(p -> p.base() == null && !p.hex().equalsIgnoreCase(under))
+                        .map(p -> p.hex().toUpperCase()).findFirst().orElse("#000000");
+                ed.tolerance = 0;
+                ed.global = false;
+                ed.select(PixelEditor.Tool.SELECT_RECT);
+                ed.selectBox(w / 2 - r, h / 2 - r, w / 2 + r, h / 2 + r, PixelEdit.Mode.REPLACE, false);
+                ed.select(PixelEditor.Tool.BUCKET);
+                ed.bucketAt(w / 2, h / 2, false);
+                // the wand's area, cut to a small box so the face keeps its colors, deleted
+                ed.select(PixelEditor.Tool.WAND);
+                ed.wandAt(w / 4, h / 2, PixelEdit.Mode.REPLACE);
+                ed.select(PixelEditor.Tool.SELECT_RECT);
+                ed.selectBox(w / 4 - r, h / 2 - r, w / 4 + r, h / 2 + r, PixelEdit.Mode.INTERSECT, false);
+            });
+            key(scene.getRoot(), KeyCode.DELETE, false, false, false);
+            fx(() -> {
+                var img = bench.editor.copy();
+                int w = img.width(), h = img.height(), r = Math.max(4, Math.min(w, h) / 20);
+                // all but a small box, for Ctrl+I to turn into that box
+                bench.editor.selectAll();
+                bench.editor.select(PixelEditor.Tool.SELECT_RECT);
+                bench.editor.selectBox(3 * w / 4 - r, h / 2 - r, 3 * w / 4 + r, h / 2 + r, PixelEdit.Mode.SUBTRACT, false);
+            });
+            key(scene.getRoot(), KeyCode.I, true, false, false);
+            key(scene.getRoot(), KeyCode.DELETE, false, false, false);
+            List<String> names = fx(() -> bench.editor.steps().stream().map(PixelEditor.Step::name).toList());
+            check("a fill, a wand delete and Ctrl+I then Delete are each a History step", names.contains("Paint bucket") && names.contains("Magic wand")
+                    && names.contains("Invert selection") && names.stream().filter("Erase selection"::equals).count() == 2, String.join(", ", names));
+            byte[] edited = fx(() -> bench.editor.copy().data().clone());
+            Node done = fx(() -> bench.editor.panel().lookupAll(".button").stream()
+                    .filter(n -> n instanceof javafx.scene.control.Button b && "Done".equals(b.getText())).findFirst().orElse(null));
+            if (done != null) fx(() -> ((javafx.scene.control.Button) done).fire());
+            settle();
+            String p2 = pal();
+            check("the selection edits keep the palette's ids and hexes", java.util.Set.of(p1.split(" ")).equals(java.util.Set.of(p2.split(" "))), p1 + " / " + p2);
+            check("and the removals, overrides and transparent colors", fx(() -> settings1.equals(st.settings()) && overrides1.equals(st.overrides())));
+            Path proj = file("a.scproj");
+            key(scene.getRoot(), KeyCode.S, true, false, false);
+            settle();
+            await(fx(st::newProject));
+            platform.scriptedPaths.add(proj);
+            await(fx(st::openProject));
+            String p3 = pal();
+            check("they round-trip through save and open", fx(() -> st.editedOf("a") != null && samePixels(edited, st.editedOf("a").data()))
+                    && java.util.Set.of(p1.split(" ")).equals(java.util.Set.of(p3.split(" "))), p3);
         });
 
         boolean danger = fx(() -> st.status() != null && st.status().kind().equals("danger"));

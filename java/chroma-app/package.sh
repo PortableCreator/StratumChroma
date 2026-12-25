@@ -5,9 +5,9 @@
 # a small heap that gives memory back (an idle full GC in Session, shrunk in one step: -ShrinkHeapInSteps),
 # no 3D anti-aliasing.
 #   TOOLS (required): jdk-27*, javafx-jmods-27*; OPENCV_JAVA_DIR: OpenCV 5.0's Java folder.
-#   VERSION (default 0.5.0). CONSOLE=1 keeps a console (the memory script reads the app's STEP lines).
+#   VERSION (default 0.6.0). CONSOLE=1 keeps a console (for --auto's STEP lines, #160; the Node script that read them is at tag v0.4.0).
 #   TYPE (default app-image): an installer of this OS instead, from that image: deb or rpm on Linux, dmg on
-#   macOS, msi on Windows (needs WiX), or appimage on Linux (appimagetool, as jpackage makes none: APPIMAGETOOL,
+#   macOS (StratumChroma-<VERSION>-<uname -m>.dmg), msi on Windows (needs WiX), or appimage on Linux (appimagetool, as jpackage makes none: APPIMAGETOOL,
 #   else the continuous release is downloaded; it needs the file command on PATH). The Store's MSIX is package-msix.sh.
 #   Installers carry the .scproj association (scproj.properties) and go to chroma-app/build/installers/,
 #   which a later run keeps (build/package is rebuilt each time).
@@ -44,14 +44,14 @@ STRIP=--strip-debug; [ "$OS" != windows ] && ! command -v objcopy >/dev/null && 
 
 OPTS="${JAVA_OPTS:--XX:+UseSerialGC -Xms16m -Xmx1g -XX:-ShrinkHeapInSteps -Xmn12m -XX:MinHeapFreeRatio=5 -XX:MaxHeapFreeRatio=20 --enable-native-access=ALL-UNNAMED,javafx.graphics -Djavafx.enablePreview=true -Djavafx.suppressPreviewWarning=true}"
 EXTRA=(); [ "$OS" = windows ] && [ -n "${CONSOLE:-}" ] && EXTRA=(--win-console)
-# The app icon, rendered from build/icon.svg by npm run icon into chroma-app/icons/ (committed).
+# The app icon, rendered from chroma-app/icons/icon.svg by ./gradlew :tools:icon into chroma-app/icons/ (committed).
 case "$OS" in windows) ICON=icon.ico ;; mac) ICON=icon.icns ;; *) ICON=icon.png ;; esac
 EXTRA+=(--icon chroma-app/icons/$ICON)
 SIGN=(); [ "$OS" = mac ] && [ -n "${MAC_SIGN_ID:-}" ] && SIGN=(--mac-sign --mac-app-image-sign-identity "$MAC_SIGN_ID")
 # ${A[@]+"${A[@]}"}: macOS's bash 3.2 calls an empty array unbound under set -u.
 [ "$OS" = mac ] && EXTRA+=(--mac-package-identifier com.portablecreator.stratumchroma ${SIGN[@]+"${SIGN[@]}"})
 MAIN_JAR=$(basename "$(ls "$OUT"/lib/chroma-app*.jar)")
-"$JDK/bin/jpackage" --type app-image --name StratumChroma --app-version "${VERSION:-0.5.0}" --vendor PortableCreator \
+"$JDK/bin/jpackage" --type app-image --name StratumChroma --app-version "${VERSION:-0.6.0}" --vendor PortableCreator \
   --input "$OUT/lib" --main-jar "$MAIN_JAR" --main-class com.portablecreator.stratumchroma.app.App --runtime-image "$OUT/runtime" \
   --java-options "$OPTS -Djava.library.path=\$APPDIR" "${EXTRA[@]}" --dest "$OUT"
 echo "jlink modules: $MODS"
@@ -80,18 +80,21 @@ if [ "$TYPE" = appimage ]; then
   RT=chroma-app/build/runtime-x86_64
   [ -s "$RT" ] || get "$RT" "$GH/AppImage/type2-runtime/releases/download/continuous/runtime-x86_64"
   # Extract-and-run: no FUSE needed, so it works in a container.
-  ARCH=x86_64 "$TOOL" --appimage-extract-and-run --runtime-file "$RT" "$DIR" "chroma-app/build/installers/StratumChroma-${VERSION:-0.5.0}-x86_64.AppImage"
+  ARCH=x86_64 "$TOOL" --appimage-extract-and-run --runtime-file "$RT" "$DIR" "chroma-app/build/installers/StratumChroma-${VERSION:-0.6.0}-x86_64.AppImage"
   ls -la chroma-app/build/installers/*.AppImage
   exit 0
 fi
 INST=(); [ "$OS" = linux ] && INST=(--linux-shortcut --linux-menu-group Graphics --linux-app-category graphics)
 [ "$OS" = mac ] && INST=(${SIGN[@]+"${SIGN[@]}"})
-"$JDK/bin/jpackage" --type "$TYPE" --name StratumChroma --app-version "${VERSION:-0.5.0}" --vendor PortableCreator \
+"$JDK/bin/jpackage" --type "$TYPE" --name StratumChroma --app-version "${VERSION:-0.6.0}" --vendor PortableCreator \
   --description "Turn images into layered, color-swapped 3D prints" --app-image "$APP" \
   --file-associations chroma-app/scproj.properties --icon chroma-app/icons/$ICON ${INST[@]+"${INST[@]}"} --dest chroma-app/build/installers
+if [ "$OS" = mac ] && [ "$TYPE" = dmg ]; then  # the architecture in the name: arm64 and x86_64 dmgs side by side
+  DMG=chroma-app/build/installers/StratumChroma-${VERSION:-0.6.0}-$(uname -m).dmg
+  mv -f "chroma-app/build/installers/StratumChroma-${VERSION:-0.6.0}.dmg" "$DMG"
+fi
 ls -la chroma-app/build/installers/*."$TYPE"
 if [ "$OS" = mac ] && [ "$TYPE" = dmg ] && [ -n "${MAC_SIGN_ID:-}" ]; then
-  DMG=chroma-app/build/installers/StratumChroma-${VERSION:-0.5.0}.dmg
   codesign -f --timestamp -s "$MAC_SIGN_ID" "$DMG"
   if [ -n "${MAC_NOTARY_PROFILE:-}" ]; then
     xcrun notarytool submit "$DMG" --keychain-profile "$MAC_NOTARY_PROFILE" --wait

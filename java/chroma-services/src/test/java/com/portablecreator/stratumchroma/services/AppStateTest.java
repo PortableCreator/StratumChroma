@@ -72,7 +72,7 @@ class AppStateTest {
         Rig r = rig().withA();
         AppState app = r.app;
         r.dialogs.save = dir.resolve("p.scproj");
-        app.saveProject();
+        r.save();
         assertFalse(app.isDirty());
         Settings before = app.settings();
         int steps = app.past().size();
@@ -103,7 +103,7 @@ class AppStateTest {
         assertNotNull(app.images().a());
 
         r.dialogs.save = dir.resolve("kept.scproj");
-        app.newProject().join();
+        r.await(app.newProject());
         assertTrue(Files.exists(r.dialogs.save));
         assertNull(app.images().a(), "saved, then new");
         assertFalse(app.isDirty());
@@ -319,6 +319,162 @@ class AppStateTest {
     }
 
     @Test
+    void filesAreReadOffTheUiThreadAndCheckedAsTheyLand() throws Exception {
+        Rig r = rig();
+        AppState app = r.app;
+        Path a = Files.write(dir.resolve("a.png"), Rig.A), b = Files.write(dir.resolve("b.png"), Rig.B);
+        CompletableFuture<Void> done = app.importFiles(List.of(a, b));
+        assertNull(app.images().a(), "nothing is read on the ui thread (#231)");
+        assertTrue(app.busy());
+        assertEquals("progress", app.status().kind());
+        r.await(done);
+        assertEquals("a.png", app.images().a().name());
+        assertEquals(1, app.images().added().size());
+        assertFalse(app.busy());
+        r.settle();
+        // The editor opened before a drop lands: the layers are locked, so it is refused when it lands.
+        done = app.importFiles(List.of(b));
+        assertTrue(app.beginEdit("a"));
+        r.await(done);
+        assertEquals(1, app.images().added().size());
+    }
+
+    @Test
+    void aSaveWritesTheStateItWasAskedForAndAChangeMeanwhileStaysUnsaved() throws Exception {
+        Rig r = rig().withA();
+        AppState app = r.app;
+        Path file = dir.resolve("p.scproj");
+        r.dialogs.save = file;
+        int before = app.settings().maxColors();
+        CompletableFuture<Void> saved = app.saveProject();
+        assertFalse(Files.exists(file), "written off the ui thread (#231)");
+        assertTrue(app.busy());
+        assertEquals("progress", app.status().kind());
+        app.patchSettings("maxColors", before == 3 ? 4 : 3);
+        r.await(saved);
+        assertTrue(Files.readString(file).contains("\"maxColors\":" + before + ","), "the state as it was when asked");
+        assertTrue(app.isDirty(), "the change made during the save is still unsaved");
+        assertEquals("success", app.status().kind());
+        assertEquals(file, app.projectPath());
+        assertFalse(app.busy());
+    }
+
+    @Test
+    void anOpenSupersededByANewerActionIsDropped() throws Exception {
+        Rig r = rig().withA();
+        AppState app = r.app;
+        Path file = dir.resolve("p.scproj");
+        r.dialogs.save = file;
+        r.save();
+        r.await(app.newProject());
+        CompletableFuture<Void> opening = app.openRecent(file);
+        assertNull(app.images().a(), "read off the ui thread (#231)");
+        assertEquals("Opening p.scproj…", app.status().text());
+        app.importFromBytes(Rig.B, "new.png", null);
+        r.await(opening);
+        assertEquals("new.png", app.images().a().name(), "the import came after, so the open is dropped");
+        assertTrue(app.images().added().isEmpty());
+        assertNull(app.projectPath());
+        assertFalse(app.busy());
+        // An older open is dropped for a newer one.
+        r.dialogs.answer = "discard";
+        r.await(app.newProject());
+        CompletableFuture<Void> first = app.openRecent(file);
+        Path other = Files.copy(file, dir.resolve("q.scproj"));
+        CompletableFuture<Void> second = app.openRecent(other);
+        r.await(first);
+        r.await(second);
+        assertEquals(other, app.projectPath());
+    }
+
+    @Test
+    void aSaveLandsOnlyInTheProjectItSaved() throws Exception {
+        Rig r = rig().withA();
+        AppState app = r.app;
+        Path p = dir.resolve("p.scproj"), q = dir.resolve("q.scproj");
+        r.dialogs.save = p;
+        r.save();
+        // New while a save is written waits for it, and the new project keeps no path of the old one.
+        CompletableFuture<Void> saving = app.saveProject();
+        r.await(app.newProject());
+        assertTrue(saving.isDone());
+        assertNull(app.projectPath());
+        String first = Files.readString(p);
+        app.importFromBytes(Rig.B, "b.png", null);
+        r.settle();
+        r.dialogs.save = q;
+        r.save();
+        assertTrue(first.equals(Files.readString(p)), "the old project's file is not overwritten");
+        assertEquals(q, app.projectPath());
+        // A save asked while an open is read: the opened project keeps its own path (#231).
+        CompletableFuture<Void> open = app.openRecent(p);
+        CompletableFuture<Void> s = app.saveProject();
+        r.await(open);
+        r.await(s);
+        assertEquals("a.png", app.images().a().name());
+        assertEquals(p, app.projectPath());
+        assertEquals("p", app.projectName());
+        assertFalse(app.isDirty());
+    }
+
+    @Test
+    void closingWhileASaveIsWrittenWaitsForIt() {
+        Rig r = rig().withA();
+        AppState app = r.app;
+        r.dialogs.save = dir.resolve("p.scproj");
+        CompletableFuture<Void> s = app.saveProject();
+        assertTrue(app.busy());
+        CompletableFuture<Boolean> ok = app.requestClose();
+        assertFalse(ok.isDone(), "the window stays until the file is written");
+        assertTrue(r.await(ok));
+        assertTrue(s.isDone());
+        assertTrue(r.dialogs.asked.isEmpty(), "a project being saved is not asked about");
+    }
+
+    @Test
+    void filesStillReadForAnOldProjectAreDropped() throws Exception {
+        Rig r = rig();
+        AppState app = r.app;
+        Path a = Files.write(dir.resolve("a.png"), Rig.A), b = Files.write(dir.resolve("b.png"), Rig.B);
+        CompletableFuture<Void> done = app.importFiles(List.of(a, b));
+        r.helper.step();
+        assertEquals("a.png", app.images().a().name());
+        r.dialogs.answer = "discard";
+        app.newProject().join();
+        r.await(done);
+        assertNull(app.images().a(), "the rest of the drop belongs to the old project");
+        assertFalse(app.busy());
+    }
+
+    @Test
+    void anOpenIsDroppedWhenTheEditorOpenedMeanwhile() throws Exception {
+        Rig r = rig().withA();
+        AppState app = r.app;
+        Path p = dir.resolve("p.scproj");
+        r.dialogs.save = p;
+        r.save();
+        CompletableFuture<Void> open = app.openRecent(p);
+        assertTrue(app.beginEdit("a"));
+        r.await(open);
+        assertEquals("a", app.editingKey(), "the editor's strokes are not thrown away");
+        assertEquals("warning", app.status().kind());
+    }
+
+    @Test
+    void aCancelledExportBuildsNothing() {
+        Rig r = rig().withA();
+        AppState app = r.app;
+        app.patchSettings("mode", "3d");
+        r.settle();
+        assertNull(app.model());
+        r.dialogs.export = null;
+        app.export3mf();
+        r.settle();
+        assertNull(app.model(), "the path is asked first, and a cancel renders nothing (#234)");
+        assertFalse(app.exporting());
+    }
+
+    @Test
     void aNewLayerIsPlacedOnlyOnAShape() {
         Rig r = rig().withA();
         AppState app = r.app;
@@ -341,7 +497,7 @@ class AppStateTest {
         r.settle();
         Path file = dir.resolve("round.scproj");
         r.dialogs.save = file;
-        app.saveProject();
+        r.save();
         assertEquals("round", app.projectName());
         Settings settings = app.settings();
         Map<Integer, String> overrides = app.overrides();
@@ -349,7 +505,7 @@ class AppStateTest {
 
         app.newProject().join();
         assertNull(app.images().a());
-        app.openRecent(file).join();
+        r.await(app.openRecent(file));
         assertEquals(settings, app.settings());
         assertEquals(overrides, app.overrides());
         assertArrayEquals(aBytes, app.images().a().bytes());
@@ -370,7 +526,7 @@ class AppStateTest {
             app.newProject().join(); // clean after each save
             app.importFromBytes(Rig.A, "a.png", null);
             r.settle();
-            app.saveProject();
+            r.save();
         }
         assertEquals(AppState.RECENT_MAX, app.recent().size());
         assertEquals(dir.resolve("p9.scproj").toString(), app.recent().getFirst().path());
@@ -378,7 +534,7 @@ class AppStateTest {
         Path gone = dir.resolve("p8.scproj");
         Files.delete(gone);
         app.newProject().join();
-        app.openRecent(gone).join();
+        r.await(app.openRecent(gone));
         assertEquals("danger", app.status().kind());
         assertTrue(app.status().text().startsWith("Couldn't open p8.scproj."), app.status().text());
         assertTrue(app.recent().stream().noneMatch(x -> x.path().equals(gone.toString())));
@@ -391,7 +547,7 @@ class AppStateTest {
         Path bad = dir.resolve("bad.scproj");
         Files.writeString(bad, "not json");
         r.dialogs.project = bad;
-        r.app.openProject().join();
+        r.await(r.app.openProject());
         assertEquals("Couldn't open bad.scproj. It isn't a StratumChroma project.", r.app.status().text());
     }
 
@@ -471,6 +627,7 @@ class AppStateTest {
         app.patchSettings("maxColors", 3); // a change still to run
         CompletableFuture<Void> done = app.export3mf();
         assertFalse(done.isDone());
+        assertFalse(app.exporting(), "Rendering…, not Saving…, while the model builds (#234)");
         assertFalse(Files.exists(out));
         r.settle();
         assertTrue(done.isDone());
@@ -486,6 +643,58 @@ class AppStateTest {
         app.exportStl();
         r.settle();
         assertTrue(Files.size(stl) > 84);
+    }
+
+    @Test
+    void generateSvgTracesTheCurrentImageStageAlone() {
+        Rig r = rig().withA();
+        AppState app = r.app;
+        app.patchSettings("mode", "svg");
+        r.settle();
+        assertNull(app.svg(), "no trace while row 2 is closed");
+        app.generate();
+        assertFalse(r.clock.pending(), "no pipeline run is scheduled");
+        assertTrue(app.running());
+        assertEquals(1, r.worker.tasks.size());
+        r.settle();
+        assertNotNull(app.svg());
+        // Closed, changed, opened again: the SVG follows the change, not the stale trace.
+        Object first = app.svg();
+        app.closeOutput();
+        app.patchSettings("detail", 10.0);
+        r.settle();
+        assertSame(first, app.svg());
+        app.generate();
+        r.settle();
+        assertNotSame(first, app.svg());
+        // Opened again with nothing changed: nothing to trace.
+        Object second = app.svg();
+        app.closeOutput();
+        app.generate();
+        assertFalse(app.running());
+        assertSame(second, app.svg());
+    }
+
+    @Test
+    void suggestingLastsUntilTheSuggestionLands() {
+        Rig r = rig();
+        AppState app = r.app;
+        app.importFromBytes(Rig.A, "a.png", null);
+        assertTrue(app.suggesting());
+        r.settle();
+        assertFalse(app.suggesting(), "landed");
+
+        Rig e = rig();
+        e.app.importFromBytes(Rig.A, "a.png", null);
+        e.app.patchSettings("maxColors", 9);
+        e.settle();
+        assertFalse(e.app.suggesting(), "dropped for an edit");
+
+        Rig gone = rig();
+        gone.app.importFromBytes(Rig.A, "a.png", null);
+        gone.app.removeImage("a");
+        gone.settle();
+        assertFalse(gone.app.suggesting(), "dropped with no picture to land on");
     }
 
     @Test

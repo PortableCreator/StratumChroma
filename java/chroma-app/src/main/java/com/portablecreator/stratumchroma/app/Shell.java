@@ -9,7 +9,6 @@ import javafx.scene.control.Label;
 import javafx.scene.control.ScrollPane;
 import javafx.scene.control.ToggleButton;
 import javafx.scene.control.ToggleGroup;
-import javafx.scene.control.Tooltip;
 import javafx.scene.image.WritableImage;
 import javafx.scene.layout.Background;
 import javafx.scene.layout.BackgroundFill;
@@ -76,7 +75,7 @@ public final class Shell {
         Button b = new Button(null, Icons.of(glyph));
         b.getStyleClass().add("icon-button");
         b.setAccessibleText(label);
-        b.setTooltip(new Tooltip(label));
+        b.setTooltip(Controls.tip(label));
         return b;
     }
 

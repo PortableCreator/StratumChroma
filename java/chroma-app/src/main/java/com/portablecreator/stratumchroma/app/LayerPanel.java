@@ -8,7 +8,6 @@ import javafx.geometry.Pos;
 import javafx.scene.Node;
 import javafx.scene.control.Button;
 import javafx.scene.control.Label;
-import javafx.scene.control.Tooltip;
 import javafx.scene.image.Image;
 import javafx.scene.image.ImageView;
 import javafx.scene.input.KeyCode;
@@ -40,12 +39,15 @@ final class LayerPanel extends VBox {
     /** The layer being dragged by its grip, and the row it would land on. */
     private String dragging;
     private Node dropRow;
+    private final Button add;
+    private final java.util.function.Consumer<String> switchEdit;
 
-    LayerPanel(AppState st, Function<ImageSlot, Image> thumb, Runnable addImages) {
+    LayerPanel(AppState st, Function<ImageSlot, Image> thumb, Runnable addImages, java.util.function.Consumer<String> switchEdit) {
         this.st = st;
+        this.switchEdit = switchEdit;
         this.thumb = thumb;
         count.getStyleClass().addAll("t-value", "muted");
-        Button add = Tour.target(iconButton(Icons.ADD_IMAGE, "Add image"), "add-image");
+        add = Tour.target(iconButton(Icons.ADD_IMAGE, "Add image"), "add-image");
         add.setOnAction(e -> addImages.run());
         rows.getStyleClass().add("layer-list");
         Tour.target(rows, "layers");
@@ -55,6 +57,14 @@ final class LayerPanel extends VBox {
             String sel = st.selectedSide();
             List<String> order = order();
             int i = order.indexOf(sel);
+            if (st.isEditing()) {
+                // While editing (#256) Up / Down go to the next image as a click does; nothing else acts.
+                if (e.isAltDown() || (e.getCode() != KeyCode.UP && e.getCode() != KeyCode.DOWN)) return;
+                int j = i + (e.getCode() == KeyCode.UP ? -1 : 1);
+                if (j >= 0 && j < order.size()) switchEdit.accept(order.get(j));
+                e.consume();
+                return;
+            }
             if (e.getCode() == KeyCode.UP || e.getCode() == KeyCode.DOWN) {
                 int dir = e.getCode() == KeyCode.UP ? -1 : 1;
                 // Alt moves the layer a step (#79): up is toward the front, the end of the list.
@@ -100,9 +110,14 @@ final class LayerPanel extends VBox {
     void refresh() {
         String sel = st.selectedSide();
         List<String> order = order();
-        rows.getChildren().clear();
-        for (String key : order) rows.getChildren().add(row(key, sel));
-        if (order.isEmpty()) rows.getChildren().add(Shell.label("  No images yet. Add image to start."));
+        // Rebuilt only when what the rows show changed (#228).
+        List<Object> reads = java.util.Arrays.asList(st.images(), st.settings().added(), sel);
+        if (!reads.equals(rows.getUserData())) {
+            rows.setUserData(reads);
+            rows.getChildren().clear();
+            for (String key : order) rows.getChildren().add(row(key, sel));
+            if (order.isEmpty()) rows.getChildren().add(Shell.label("  No images yet. Add image to start."));
+        }
         count.setText(order.size() + " of " + (AppState.MAX_ADDED + 1));
         boolean layer = !sel.equals("a") && addedIndex(sel) >= 0;
         int n = st.settings().added().size();
@@ -110,8 +125,18 @@ final class LayerPanel extends VBox {
         back.setDisable(!layer || addedIndex(sel) == 0);
         primary.setDisable(!layer);
         remove.setDisable(order.isEmpty());
+        // While the editor is open (#76) a row's click edits that image instead (#256); its grip and eye, Add and
+        // the actions are locked.
+        boolean locked = st.isEditing();
+        for (Node r : rows.getChildren()) if (r instanceof HBox h && !h.getChildren().isEmpty()) {
+            Node lead = h.getChildren().getFirst();
+            lead.setMouseTransparent(locked); // the click goes to the row
+            lead.setDisable(locked); // and the eye is no Tab stop
+        }
+        add.setDisable(locked);
+        if (locked) for (Button b : List.of(front, back, primary, remove)) b.setDisable(true);
         String letter = order.isEmpty() ? "" : " image " + AppState.letterOf(st.settings(), sel);
-        remove.setTooltip(new Tooltip("Remove" + letter));
+        if (remove.getTooltip() == null || !remove.getTooltip().getText().equals("Remove" + letter)) remove.setTooltip(Controls.tip("Remove" + letter));
     }
 
     private Node row(String key, String selected) {
@@ -124,7 +149,7 @@ final class LayerPanel extends VBox {
         if (isA) {
             Label lock = new Label("🔒");
             lock.getStyleClass().add("muted");
-            lock.setTooltip(new Tooltip("Locked base"));
+            lock.setTooltip(Controls.tip("Locked base"));
             lead = fixed(lock, 34);
         } else {
             Label grip = new Label("⋮⋮");
@@ -186,7 +211,11 @@ final class LayerPanel extends VBox {
         row.setAlignment(Pos.CENTER_LEFT);
         row.setPadding(new Insets(0, 8, 0, 8));
         row.setMinHeight(48);
-        row.setOnMouseClicked(ev -> { st.selectSide(key); rows.requestFocus(); });
+        row.setOnMouseClicked(ev -> {
+            if (st.isEditing()) switchEdit.accept(key);
+            else st.selectSide(key);
+            rows.requestFocus();
+        });
         return row;
     }
 

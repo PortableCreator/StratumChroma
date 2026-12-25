@@ -1,15 +1,11 @@
+# the retired Electron build's local leftovers (0.4.x is at tag v0.4.0)
 node_modules/
 dist/
 dist-electron/
 release/
-# rendered from build/icon.svg by `npm run icon` (dist runs it first)
-build/icon.ico
-build/icon.png
-build/icons/
-build/appx/
+/build/
 *.log
 .DS_Store
-.vite/
 
 # local tooling, regenerated or per-machine
 .claude/settings.local.json*

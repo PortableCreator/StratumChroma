@@ -1,14 +1,9 @@
 package com.portablecreator.stratumchroma.app;
 
-import com.portablecreator.stratumchroma.core.Color;
-import com.portablecreator.stratumchroma.core.Js;
 import com.portablecreator.stratumchroma.core.Pipeline.ImageResult;
 import com.portablecreator.stratumchroma.core.Pipeline.LayerInfo;
 import com.portablecreator.stratumchroma.core.Types;
 import com.portablecreator.stratumchroma.core.Types.AddedImage;
-import com.portablecreator.stratumchroma.core.Types.Cleanup;
-import com.portablecreator.stratumchroma.core.Types.PaletteEntry;
-import com.portablecreator.stratumchroma.core.Types.RGB;
 import com.portablecreator.stratumchroma.core.Types.Transform;
 import com.portablecreator.stratumchroma.services.AppState;
 import com.portablecreator.stratumchroma.services.AppState.ImageSlot;
@@ -16,24 +11,16 @@ import javafx.geometry.Insets;
 import javafx.geometry.Pos;
 import javafx.scene.Node;
 import javafx.scene.control.Button;
-import javafx.scene.control.CheckBox;
 import javafx.scene.control.ChoiceBox;
 import javafx.scene.control.Label;
-import javafx.scene.control.TitledPane;
-import javafx.scene.control.Tooltip;
 import javafx.scene.layout.ColumnConstraints;
-import javafx.scene.layout.FlowPane;
 import javafx.scene.layout.GridPane;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.VBox;
 
 import java.util.ArrayList;
-import java.util.HashSet;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
-import java.util.Set;
 import java.util.function.Consumer;
 
 import com.portablecreator.stratumchroma.app.Controls.NumberField;
@@ -43,21 +30,17 @@ import static com.portablecreator.stratumchroma.app.Controls.unit;
 import static com.portablecreator.stratumchroma.app.Shell.header;
 
 /**
- * The selected layer's settings (design/components/Properties, #154): placement, opacity and mirror,
- * its transform, its clean-up and its transparent colors. Built once per layer and placement, so a
- * slider is never rebuilt under a drag; the values follow the state.
+ * The selected layer's settings (design/components/Properties, #154): placement, opacity and mirror and
+ * its transform; its clean-up, effects and transparent colors are in the image editor (#76 E8). Built once
+ * per layer and placement, so a slider is never rebuilt under a drag; the values follow the state.
  */
 final class Properties extends VBox {
     private final AppState st;
-    private static final Map<String, String> METHODS = Map.of("bilateral", "Bilateral", "guided", "Guided", "median", "Median", "nlmeans", "Non-local means");
     private final Label title = new Label("PROPERTIES");
     private final VBox body = new VBox(12);
     private String builtFor;
     /** Each control's way of following the state, run on every change. */
     private final List<Runnable> follow = new ArrayList<>();
-    private final FlowPane chips = new FlowPane(4, 4);
-    private final Label chipNote = new Label();
-    private TitledPane cleanup;
 
     Properties(AppState st) {
         this.st = st;
@@ -68,9 +51,8 @@ final class Properties extends VBox {
         body.setPadding(new Insets(12));
         var scroll = Shell.scroller(body);
         VBox.setVgrow(scroll, Priority.ALWAYS);
-        chipNote.getStyleClass().addAll("t-caption", "muted");
-        chipNote.setWrapText(true);
         getChildren().addAll(head, scroll);
+        getStyleClass().add("properties");
         Tour.target(this, "props");
         VBox.setVgrow(this, Priority.ALWAYS);
     }
@@ -78,8 +60,6 @@ final class Properties extends VBox {
     private String key() { return st.selectedSide(); }
 
     private AddedImage layer() { return key().equals("a") ? null : Types.layerOf(st.settings(), key()); }
-
-    private Cleanup c() { return Types.cleanupOf(st.settings(), key()); }
 
     void refresh() {
         ImageResult r = st.result();
@@ -90,7 +70,6 @@ final class Properties extends VBox {
                 + (info != null && info.reverse()) + "|" + System.identityHashCode(st.images().a());
         if (!structure.equals(builtFor)) { build(); builtFor = structure; }
         for (Runnable f : follow) f.run();
-        chips();
     }
 
     private void build() {
@@ -147,9 +126,8 @@ final class Properties extends VBox {
         boolean movable = e == null ? shaped : !e.placement().equals("none") && (info == null || !info.reverse());
         if (movable) body.getChildren().add(transform(key));
         else if (info != null && info.reverse()) body.getChildren().add(note("Image " + letter + " mirrors the base's outline, so it is locked to the back face, registered with A."));
-
-        body.getChildren().add(cleanup(key));
-        body.getChildren().add(transparent(key));
+        else if (e == null) body.getChildren().add(note("Image A holds the outline, so it stays in place."));
+        body.getChildren().add(note("Clean-up, effects and transparent colors are in Edit pixels."));
     }
 
     private Node opacityRow(SliderRow op) {
@@ -202,122 +180,6 @@ final class Properties extends VBox {
             case "s" -> new Transform(t.xMm(), t.yMm(), Math.min(20, Math.max(0.05, v)), t.rotationDeg());
             default -> new Transform(t.xMm(), t.yMm(), t.scale(), ((v + 180) % 360 + 360) % 360 - 180);
         };
-    }
-
-    private Node cleanup(String key) {
-        VBox box = new VBox(14);
-        record S(String label, String field, double min, double max, double step, String unit) {}
-        List<S> sliders = List.of(
-                new S("Local contrast", "contrast", 0, 100, 1, "%"),
-                new S("Noise reduction", "noise", 0, 100, 1, ""),
-                new S("Sharpen", "sharpen", 0, 100, 1, ""),
-                new S("Flatten shading", "regions", 0, 20, 1, ""),
-                new S("Edge smoothing", "smoothing", 0, 100, 1, "%"),
-                new S("Straighten outlines", "straighten", 0, 100, 1, ""),
-                new S("Detail", "detail", 0, 100, 1, "%"),
-                new S("Minimum line width", "lineWidth", 0, 1.2, 0.05, " mm"));
-        for (S s : sliders) {
-            SliderRow row = new SliderRow(st, s.label, s.min, s.max, s.step, value(c(), s.field),
-                    // Every one but Detail is off at 0.
-                    v -> v == 0 && !s.field.equals("detail") ? "off" : Js.str(v) + s.unit,
-                    v -> st.patchCleanup(key, s.field, v));
-            follow.add(() -> row.set(value(c(), s.field)));
-            if (s.field.equals("noise")) Controls.help(row, "Noise reduction", () ->
-                    "Smooths JPG noise and grain before the colors are chosen; edges stay. Bilateral evens out soft noise and grain; Guided does the same with no halo along edges; "
-                    + "Median removes specks and dust and keeps edges straight; Non-local means is the strongest on JPG blocks and photo noise, and the slowest. "
-                    + "With Flatten shading on, it mainly affects edges, since Flatten already evens out each area.");
-            box.getChildren().add(row);
-            if (s.field.equals("noise")) {
-                // Method sits with its slider (#142).
-                ChoiceBox<String> method = new ChoiceBox<>();
-                method.getItems().addAll("bilateral", "guided", "median", "nlmeans");
-                method.setConverter(new javafx.util.StringConverter<>() {
-                    @Override public String toString(String v) { return v == null ? "" : METHODS.getOrDefault(v, v); }
-                    @Override public String fromString(String s) { return s; }
-                });
-                method.setOnAction(ev -> {
-                    if (method.getValue() != null && !method.getValue().equals(c().noiseMethod())) st.patchCleanup(key, "noiseMethod", method.getValue());
-                });
-                follow.add(() -> method.setValue(c().noiseMethod()));
-                box.getChildren().add(field("Method", method));
-            }
-        }
-        cleanup = new TitledPane("Clean-up", box);
-        cleanup.setExpanded(false);
-        cleanup.getStyleClass().add("cleanup");
-        follow.add(() -> cleanup.setText("Clean-up · Detail " + Js.str(c().detail()) + "% · Edge " + Js.str(c().smoothing()) + "%"));
-        return cleanup;
-    }
-
-    private static double value(Cleanup c, String field) {
-        return switch (field) {
-            case "contrast" -> c.contrast();
-            case "noise" -> c.noise();
-            case "sharpen" -> c.sharpen();
-            case "regions" -> c.regions();
-            case "smoothing" -> c.smoothing();
-            case "straighten" -> c.straighten();
-            case "detail" -> c.detail();
-            default -> c.lineWidth();
-        };
-    }
-
-    private Node transparent(String key) {
-        CheckBox bgOnly = new CheckBox("Background only");
-        bgOnly.setWrapText(true);
-        bgOnly.setTooltip(new Tooltip("Clear only where the color reaches the image's edge, so the same color inside the artwork stays. Changing it clears this image's transparent colors, to pick again."));
-        bgOnly.setOnAction(ev -> st.patchCleanup(key, "backgroundOnly", bgOnly.isSelected()));
-        follow.add(() -> bgOnly.setSelected(c().backgroundOnly()));
-        VBox box = new VBox(8, colhead("Transparent colors"), chips, chipNote, bgOnly);
-        box.getStyleClass().add("border-top-rule");
-        box.setPadding(new Insets(12, 0, 0, 0));
-        return box;
-    }
-
-    /** The image's own colors as chips (#38, #74): a click clears one, or brings a cleared one back. */
-    private void chips() {
-        chips.getChildren().clear();
-        ImageResult r = st.result();
-        if (r == null || st.images().a() == null) { chipNote.setText(""); return; }
-        String key = key();
-        AddedImage e = layer();
-        LayerInfo info = e == null || r.layers == null ? null : r.layers.get(e.id());
-        List<Integer> ownIds = key.equals("a") ? r.aColors : info == null ? null : info.colors();
-        Set<Integer> own = new HashSet<>(ownIds == null ? List.of() : ownIds);
-        List<String> clear = c().transparent();
-        Map<String, List<String>> shown = new LinkedHashMap<>();
-        for (PaletteEntry p : r.palette) {
-            if (Boolean.TRUE.equals(p.base())) continue;
-            List<Integer> members = p.members() != null ? p.members() : List.of(p.index());
-            if (members.stream().noneMatch(own::contains)) continue;
-            List<String> hexes = new ArrayList<>();
-            if (p.members() != null) for (int m : p.members()) { RGB c = r.printed.get(m); hexes.add(Color.toHex(c.r(), c.g(), c.b())); }
-            else hexes.add(p.center());
-            if (!clear.containsAll(hexes)) shown.put(p.center(), hexes);
-        }
-        for (String hex : clear) shown.put(hex, List.of(hex));
-        for (var en : shown.entrySet()) {
-            String hex = en.getKey();
-            boolean cleared = clear.containsAll(en.getValue());
-            Button chip = new Button();
-            chip.getStyleClass().add("chip-pick");
-            if (cleared) chip.getStyleClass().add("chip-clear");
-            chip.setStyle("-fx-background-color: " + hex + ";");
-            chip.setMinSize(22, 22);
-            chip.setMaxSize(22, 22);
-            String label = cleared ? "Bring back " + hex.toUpperCase() : "Make " + hex.toUpperCase() + " transparent";
-            chip.setTooltip(new Tooltip(label));
-            chip.setAccessibleText(label);
-            List<String> hexes = en.getValue();
-            chip.setOnAction(ev -> st.toggleTransparent(key, hexes));
-            chips.getChildren().add(chip);
-        }
-        String letter = AppState.letterOf(st.settings(), key);
-        chipNote.setText(e != null && e.placement().equals("none")
-                ? "Image " + letter + " is not placed, so its colors are not in the palette yet. Place it to make one transparent."
-                : own.isEmpty() ? "None of its colors show on the model." : "");
-        chipNote.setVisible(!chipNote.getText().isEmpty());
-        chipNote.setManaged(chipNote.isVisible());
     }
 
     // ---- small pieces ----

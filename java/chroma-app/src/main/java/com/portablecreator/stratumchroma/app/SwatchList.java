@@ -1,7 +1,6 @@
 package com.portablecreator.stratumchroma.app;
 
 import com.portablecreator.stratumchroma.core.Color;
-import com.portablecreator.stratumchroma.core.Pipeline.Cleared;
 import com.portablecreator.stratumchroma.core.Pipeline.ImageResult;
 import com.portablecreator.stratumchroma.core.Types.PaletteEntry;
 import com.portablecreator.stratumchroma.services.AppState;
@@ -15,27 +14,25 @@ import javafx.scene.control.Button;
 import javafx.scene.control.ColorPicker;
 import javafx.scene.control.Label;
 import javafx.scene.control.ToggleButton;
-import javafx.scene.control.Tooltip;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Region;
 import javafx.scene.layout.StackPane;
 import javafx.scene.layout.VBox;
 
 import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.List;
 
-import static com.portablecreator.stratumchroma.app.Shell.grow;
 
 /**
  * The palette (design/components/SwatchList): one row per filament, by coverage. The chip overrides a
- * color, the eyedropper (#56) picks one from the face or the palette, and the two drops make a color
- * transparent (#38) or fold it into its neighbours. A cleared color keeps its row, in place.
- * shortcut: no Alt shortcut and no loupe (#56); add with the image editor (#57).
+ * color, the eyedropper (#56) picks one from the face or the palette, and × folds it into its neighbours.
+ * Making a color clear is the image editor's Make a color transparent (#76 E8).
+ * shortcut: no loupe (#56); add it with the image editor (#57).
  */
 final class SwatchList extends VBox {
     private final AppState st;
     private final VBox rows = new VBox();
+    private List<Object> shownFor;
     private final Label armedNote = new Label("Click a color in the image or the palette. Esc cancels.");
 
     SwatchList(AppState st) {
@@ -48,6 +45,11 @@ final class SwatchList extends VBox {
 
     void refresh() {
         ImageResult r = st.result();
+        // Rebuilt only when what the rows show changed: a replaced row under the pointer got an exit and its
+        // successor an enter, each a focus change and an emit, so hovering a row refreshed for ever (#227).
+        List<Object> key = java.util.Arrays.asList(r, st.picking(), st.altHeld(), st.altHex());
+        if (key.equals(shownFor)) return;
+        shownFor = key;
         rows.getChildren().clear();
         armedNote.setVisible(st.picking() != null);
         armedNote.setManaged(st.picking() != null);
@@ -55,12 +57,6 @@ final class SwatchList extends VBox {
         List<Node> list = new ArrayList<>();
         long kept = r.palette.stream().filter(p -> !Boolean.TRUE.equals(p.base())).count();
         for (PaletteEntry p : r.palette) list.add(row(p, kept > 1));
-        // A cleared color goes back to the row it had before it was cleared.
-        if (r.cleared != null) {
-            List<Cleared> cleared = new ArrayList<>(r.cleared);
-            cleared.sort(Comparator.comparingInt(Cleared::rank));
-            for (Cleared c : cleared) list.add(Math.min(c.rank(), list.size()), clearRow(c));
-        }
         rows.getChildren().setAll(list);
         rows.setVisible(!list.isEmpty());
         rows.setManaged(!list.isEmpty());
@@ -114,7 +110,7 @@ final class SwatchList extends VBox {
         // Held Alt shows every eyedropper (#56).
         if (st.altHeld()) b.getStyleClass().add("shown");
         String label = "Pick a color for " + hex.toUpperCase() + " from the image";
-        b.setTooltip(new Tooltip(label));
+        b.setTooltip(Controls.tip(label));
         b.setAccessibleText(label);
         b.setOnAction(e -> st.setPicking(st.altHeld() || !armed ? target : null));
         return b;
@@ -151,22 +147,20 @@ final class SwatchList extends VBox {
         cov.setAlignment(Pos.CENTER_RIGHT);
         Label slot = new Label("T" + p.slot());
         slot.getStyleClass().addAll("t-hex", "slot");
-        slot.setTooltip(new Tooltip("Filament slot"));
+        slot.setTooltip(Controls.tip("Filament slot"));
 
         HBox row = new HBox(4, drop, chip, hex, track, cov, slot);
         if (base) {
             Label b = new Label("Base");
             b.getStyleClass().add("faint");
             b.setMinWidth(40);
-            b.setTooltip(new Tooltip("The Shape's base color"));
+            b.setTooltip(Controls.tip("The Shape's base color"));
             row.getChildren().add(b);
         } else {
-            Button clear = dropButton(Icons.CLEAR, "Make " + p.hex().toUpperCase() + " transparent: it leaves the SVG and the model", canRemove);
-            clear.setOnAction(e -> st.makeTransparent(p.index()));
             Button remove = dropButton(null, "Remove " + p.hex().toUpperCase() + ", folding it into the nearest color", canRemove);
             remove.setText("×");
             remove.setOnAction(e -> st.removeColor(p.index()));
-            row.getChildren().addAll(clear, remove);
+            row.getChildren().add(remove);
         }
         row.setAlignment(Pos.CENTER_LEFT);
         row.getStyleClass().add("swatch-row");
@@ -205,7 +199,7 @@ final class SwatchList extends VBox {
         b.setMinSize(20, 20);
         b.setPrefSize(20, 20);
         b.setMaxSize(20, 20);
-        b.setTooltip(new Tooltip(tip));
+        b.setTooltip(Controls.tip(tip));
         b.setAccessibleText(label);
         b.setOnAction(e -> picker.show());
         StackPane box = new StackPane(picker, b);
@@ -214,35 +208,10 @@ final class SwatchList extends VBox {
         return box;
     }
 
-    private Node clearRow(Cleared c) {
-        Region chip = new Region();
-        chip.getStyleClass().addAll("chip-swatch", "chip-transparent");
-        chip.setMinSize(20, 20);
-        chip.setMaxSize(20, 20);
-        Label hex = new Label(c.center().toUpperCase());
-        hex.getStyleClass().addAll("t-hex", "muted");
-        Label what = new Label("Transparent");
-        what.getStyleClass().add("faint");
-        Label cov = new Label(Math.round(c.coverage() * 100) + "%");
-        cov.getStyleClass().addAll("t-hex", "muted");
-        Button back = dropButton(null, "Bring " + c.center().toUpperCase() + " back", true);
-        back.setText("↺");
-        back.getStyleClass().add("shown");
-        back.setOnAction(e -> st.restoreTransparent(c.center()));
-        Region spacer = new Region();
-        spacer.setMinWidth(22);
-        HBox row = new HBox(4, spacer, chip, hex, grow(), what, cov, back);
-        row.setAlignment(Pos.CENTER_LEFT);
-        row.getStyleClass().addAll("swatch-row", "swatch-clear");
-        row.setMinHeight(32);
-        row.setPadding(new Insets(0, 4, 0, 4));
-        return row;
-    }
-
     private static Button dropButton(String icon, String label, boolean enabled) {
         Button b = icon == null ? new Button() : new Button(null, Icons.of(icon));
         b.getStyleClass().addAll("icon-button", "swatch-drop");
-        b.setTooltip(new Tooltip(label));
+        b.setTooltip(Controls.tip(label));
         b.setAccessibleText(label);
         b.setDisable(!enabled);
         return b;

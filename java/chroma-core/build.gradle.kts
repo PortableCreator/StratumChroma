@@ -10,7 +10,7 @@ java {
 
 repositories { mavenCentral() }
 
-// OpenCV 5.0, the version OpenCV.js in the Electron build is (#163). It is on no Maven repository: point
+// OpenCV 5.0, the version the golden fixtures were recorded with (OpenCV.js 5.0, #163). It is on no Maven repository: point
 // OPENCV_JAVA_DIR (or -Popencv.java.dir) at a folder holding opencv-500.jar and its native library,
 // beside it or in x64/ (the Windows release's build/java). Linux, macOS and Windows ARM64 build it from source (java/opencv/build-linux.sh for Linux) with
 // Java bindings (#166).
@@ -34,7 +34,9 @@ tasks.test {
     useJUnitPlatform()
     systemProperty("golden.dir", rootProject.file("golden").absolutePath)
     jvmArgs("--enable-native-access=ALL-UNNAMED", "-Djava.library.path=${opencvNative.absolutePath}")
-    // The golden suite fails until the port lands (#163); -Pgolden.allowRed reports without failing the build.
+    // -Pgolden.allowRed reports without failing the build.
     ignoreFailures = providers.gradleProperty("golden.allowRed").isPresent
+    // -Pgolden.rerecord=fn,fn rewrites those fixtures from the port before replaying (GoldenTest).
+    providers.gradleProperty("golden.rerecord").orNull?.let { systemProperty("golden.rerecord", it); outputs.upToDateWhen { false } }
     testLogging { events("failed"); showStandardStreams = true }
 }

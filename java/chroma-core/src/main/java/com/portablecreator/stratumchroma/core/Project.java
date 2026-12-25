@@ -28,8 +28,10 @@ import java.util.regex.Pattern;
 public final class Project {
     private Project() {}
 
-    /** 2 (#74): settings.added and images.added lists. */
+    /** 2 (#74): settings.added and images.added lists. A file is still written as 2 without pixel edits, so older apps open it. */
     public static final int PROJECT_VERSION = 2;
+    /** 3 (#76): an edited image's PNG as `edited` beside its original's `data`. */
+    public static final int EDITED_VERSION = 3;
 
     public record ProjectImage(String name, byte[] bytes) {}
 
@@ -37,9 +39,17 @@ public final class Project {
 
     public record Images(ProjectImage a, List<AddedProjectImage> added) {}
 
-    /** overrides: cluster id -> hex; faceFromCanvas: saved before #72 (see fromCanvasFace). */
+    /** overrides: cluster id -> hex; faceFromCanvas: saved before #72 (see fromCanvasFace); edited: image key
+     *  ('a' or a layer id) -> its edited PNG (#76), null when nothing is edited; effects: the same keys -> the
+     *  effects the edit applied, in order (#76 E8), null when none; written only beside an edit. */
     public record ProjectFile(String name, Settings settings, Map<Integer, String> overrides, Images images,
-                              @JsonInclude(JsonInclude.Include.NON_NULL) Boolean faceFromCanvas) {}
+                              @JsonInclude(JsonInclude.Include.NON_NULL) Boolean faceFromCanvas,
+                              @JsonInclude(JsonInclude.Include.NON_NULL) Map<String, byte[]> edited,
+                              @JsonInclude(JsonInclude.Include.NON_NULL) Map<String, List<Effects.Effect>> effects) {
+        public ProjectFile(String name, Settings settings, Map<Integer, String> overrides, Images images, Boolean faceFromCanvas, Map<String, byte[]> edited) {
+            this(name, settings, overrides, images, faceFromCanvas, edited, null);
+        }
+    }
 
     /** A file that cannot be opened; the message is fit to show the user. */
     public static final class ProjectException extends Exception {
@@ -75,8 +85,11 @@ public final class Project {
                 s.shape(), s.backing(), s.resolution(), s.guides());
     }
 
-    /** The file's text: app, version, name, settings, overrides, images (base64), as JSON.stringify writes it. */
+    /** The file's text: app, version, name, settings, overrides, images (base64), as JSON.stringify writes it.
+     *  Version 2 unless an image is edited. */
     public static String buildProject(ProjectFile p) {
+        Map<String, byte[]> edited = p.edited() == null ? Map.of() : p.edited();
+        Map<String, List<Effects.Effect>> effects = p.effects() == null ? Map.of() : p.effects();
         Map<String, Object> doc = new LinkedHashMap<>();
         doc.put("app", "StratumChroma");
         doc.put("version", PROJECT_VERSION);
@@ -87,18 +100,85 @@ public final class Project {
         p.overrides().entrySet().stream().sorted(Map.Entry.comparingByKey()).forEach(e -> overrides.put(String.valueOf(e.getKey()), e.getValue()));
         doc.put("overrides", overrides);
         Map<String, Object> images = new LinkedHashMap<>();
-        images.put("a", image(p.images().a()));
+        Map<String, Object> a = image(p.images().a());
+        if (a != null && edited.containsKey("a")) putEdit(a, edited.get("a"), effects.get("a"));
+        images.put("a", a);
         List<Object> added = new ArrayList<>();
         for (AddedProjectImage x : p.images().added()) {
             Map<String, Object> m = new LinkedHashMap<>();
             m.put("id", x.id());
             m.put("name", x.name());
             m.put("data", Base64.getEncoder().encodeToString(x.bytes()));
+            if (edited.containsKey(x.id())) putEdit(m, edited.get(x.id()), effects.get(x.id()));
             added.add(m);
         }
         images.put("added", added);
+        // Version 3 only when an edit was written: an edit of an image not in the file changes nothing.
+        if (a != null && a.containsKey("edited") || added.stream().anyMatch(m -> ((Map<?, ?>) m).containsKey("edited")))
+            doc.put("version", EDITED_VERSION);
         doc.put("images", images);
         return Json.stringify(doc);
+    }
+
+    /** An image's edit: its PNG, then its effects when it has any (#76 E8). */
+    private static void putEdit(Map<String, Object> m, byte[] png, List<Effects.Effect> effects) {
+        m.put("edited", Base64.getEncoder().encodeToString(png));
+        if (effects == null || effects.isEmpty()) return;
+        List<Object> list = new ArrayList<>();
+        for (Effects.Effect e : effects) {
+            // Only the fields the kind uses, as an optional TypeScript field is left out.
+            Map<String, Object> o = new LinkedHashMap<>();
+            for (var rc : Effects.Effect.class.getRecordComponents()) {
+                try {
+                    Object v = rc.getAccessor().invoke(e);
+                    if (v != null) o.put(rc.getName(), v);
+                } catch (ReflectiveOperationException ex) {
+                    throw new IllegalStateException(ex);
+                }
+            }
+            list.add(o);
+        }
+        m.put("effects", list);
+    }
+
+    /** A saved effects list, each step checked (a file is a trust boundary); a step that isn't one is left out. */
+    static List<Effects.Effect> effects(JsonNode v) {
+        List<Effects.Effect> out = new ArrayList<>();
+        if (v == null || !v.isArray()) return out;
+        for (JsonNode e : v) {
+            if (!isObject(e) || !e.path("kind").isTextual()) continue;
+            String kind = e.get("kind").asText();
+            String label = e.path("label").isTextual() ? e.get("label").asText() : null;
+            Effects.Effect out1 = switch (kind) {
+                case "noise" -> number(e, "level", 0, 100) == null || !(e.path("method").isTextual() && ENUMS.get("noiseMethod").contains(e.get("method").asText()))
+                        ? null : Effects.Effect.noise(number(e, "level", 0, 100), e.get("method").asText());
+                case "sharpen" -> number(e, "level", 0, 100) == null ? null : Effects.Effect.sharpen(number(e, "level", 0, 100));
+                case "contrast" -> number(e, "level", 0, 100) == null ? null : Effects.Effect.contrast(number(e, "level", 0, 100));
+                case "flatten" -> number(e, "level", 0, 20) == null ? null : Effects.Effect.flatten(number(e, "level", 0, 20));
+                case "transparent" -> !isHex(e.get("hex")) || hexes(e) == null || number(e, "tolerance", 0, 100) == null || !e.path("backgroundOnly").isBoolean() ? null
+                        : Effects.Effect.transparent(hexes(e), number(e, "tolerance", 0, 100), e.get("backgroundOnly").asBoolean());
+                case "replace" -> !isHex(e.get("hex")) || !isHex(e.get("toHex")) || number(e, "tolerance", 0, 100) == null ? null
+                        : Effects.Effect.replace(e.get("hex").asText(), e.get("toHex").asText(), number(e, "tolerance", 0, 100));
+                default -> null;
+            };
+            if (out1 != null) out.add(label == null ? out1 : out1.labelled(label));
+        }
+        return out;
+    }
+
+    /** A transparent step's colors, hex then its optional hexes; null when hexes is there but not a list of hexes. */
+    private static List<String> hexes(JsonNode e) {
+        List<String> out = new ArrayList<>(List.of(e.get("hex").asText()));
+        JsonNode more = e.get("hexes");
+        if (more == null || more.isNull()) return out;
+        if (!more.isArray()) return null;
+        for (JsonNode h : more) { if (!isHex(h)) return null; out.add(h.asText()); }
+        return out;
+    }
+
+    private static Double number(JsonNode e, String key, double lo, double hi) {
+        JsonNode v = e.get(key);
+        return v != null && v.isNumber() && v.asDouble() >= lo && v.asDouble() <= hi ? v.asDouble() : null;
     }
 
     private static Map<String, Object> image(ProjectImage img) {
@@ -186,10 +266,16 @@ public final class Project {
     }
 
     private static ProjectImage image(JsonNode v) {
-        if (!isObject(v) || !v.has("name") || !v.get("name").isTextual() || !v.has("data") || !v.get("data").isTextual()) return null;
+        if (!isObject(v) || !v.has("name") || !v.get("name").isTextual()) return null;
+        byte[] data = base64(v.get("data"));
+        return data == null ? null : new ProjectImage(v.get("name").asText(), data);
+    }
+
+    /** atob: ASCII whitespace dropped, any other character outside base64 rejected (null). */
+    private static byte[] base64(JsonNode v) {
+        if (v == null || !v.isTextual()) return null;
         try {
-            // atob: ASCII whitespace dropped, any other character outside base64 rejected.
-            return new ProjectImage(v.get("name").asText(), Base64.getDecoder().decode(v.get("data").asText().replaceAll("[\t\n\f\r ]", "")));
+            return Base64.getDecoder().decode(v.asText().replaceAll("[\t\n\f\r ]", ""));
         } catch (IllegalArgumentException e) {
             return null;
         }
@@ -207,11 +293,19 @@ public final class Project {
             throw bad;
         }
         if (!isObject(doc) || !"StratumChroma".equals(doc.path("app").asText(null)) || !doc.path("app").isTextual() || !doc.path("version").isNumber()) throw bad;
-        if (doc.get("version").asDouble() > PROJECT_VERSION)
+        if (doc.get("version").asDouble() > EDITED_VERSION)
             throw new ProjectException(fileName + " was saved by a newer StratumChroma. Update the app to open it.");
         JsonNode images = isObject(doc.get("images")) ? doc.get("images") : JsonNodeFactory.instance.objectNode();
         ProjectImage a = image(images.get("a"));
         if (a == null) throw bad;
+        boolean v3 = doc.get("version").asDouble() >= EDITED_VERSION;
+        // An edit that isn't base64 is left out here; one that isn't an image, by the app's decoder.
+        Map<String, byte[]> edited = new LinkedHashMap<>();
+        byte[] aEdited = v3 ? base64(images.get("a").get("edited")) : null;
+        if (aEdited != null) edited.put("a", aEdited);
+        // Effects are read beside an edit only; a v3 file from before E8 has none (#224).
+        Map<String, List<Effects.Effect>> effects = new LinkedHashMap<>();
+        if (aEdited != null && !effects(images.get("a").get("effects")).isEmpty()) effects.put("a", effects(images.get("a").get("effects")));
         Map<Integer, String> overrides = new LinkedHashMap<>();
         if (isObject(doc.get("overrides")))
             doc.get("overrides").properties().forEach(e -> {
@@ -227,13 +321,14 @@ public final class Project {
         List<JsonNode> files = new ArrayList<>();
         if (images.has("added") && images.get("added").isArray()) images.get("added").forEach(files::add);
         else files.add(images.get("b"));
-        record Pair(ProjectImage img, String id, int at) {}
+        record Pair(ProjectImage img, String id, int at, byte[] edited, List<Effects.Effect> effects) {}
         List<Pair> pairs = new ArrayList<>();
         for (int i = 0; i < files.size(); i++) {
             JsonNode fl = files.get(i);
             int at = -1;
             if (!idOf(fl).isEmpty()) for (int j = 0; j < entries.size(); j++) if (idOf(entries.get(j)).equals(idOf(fl))) { at = j; break; }
-            pairs.add(new Pair(image(fl), idOf(fl), at >= 0 ? at : i));
+            byte[] ed = v3 && isObject(fl) ? base64(fl.get("edited")) : null;
+            pairs.add(new Pair(image(fl), idOf(fl), at >= 0 ? at : i, ed, ed != null ? effects(fl.get("effects")) : List.of()));
         }
         pairs.sort(java.util.Comparator.comparingInt(Pair::at)); // stable
         ObjectNode defAdded = MAPPER.valueToTree(Types.DEFAULT_ADDED);
@@ -254,6 +349,8 @@ public final class Project {
             }
             AddedImage entry = MAPPER.convertValue(e, AddedImage.class);
             added.add(new AddedProjectImage(pr.img().name(), pr.img().bytes(), entry.id()));
+            if (pr.edited() != null) edited.put(entry.id(), pr.edited());
+            if (pr.edited() != null && !pr.effects().isEmpty()) effects.put(entry.id(), pr.effects());
             addedSettings.add(entry);
         }
         settingsNode.set("added", MAPPER.valueToTree(addedSettings));
@@ -261,6 +358,7 @@ public final class Project {
         String name = doc.path("name").isTextual() && !doc.get("name").asText().isEmpty() ? doc.get("name").asText() : "untitled";
         JsonNode ds = doc.get("settings");
         boolean faceFromCanvas = !(isObject(ds) && isObject(ds.get("size")) && ds.get("size").has("linked"));
-        return new ProjectFile(name, settings, overrides, new Images(a, added), faceFromCanvas);
+        return new ProjectFile(name, settings, overrides, new Images(a, added), faceFromCanvas, edited.isEmpty() ? null : edited,
+                effects.isEmpty() ? null : effects);
     }
 }

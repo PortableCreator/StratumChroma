@@ -4,10 +4,13 @@ import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.portablecreator.stratumchroma.core.Color;
 import com.portablecreator.stratumchroma.core.Depth;
+import com.portablecreator.stratumchroma.core.Effects;
+import com.portablecreator.stratumchroma.core.Effects.Effect;
 import com.portablecreator.stratumchroma.core.Pipeline;
 import com.portablecreator.stratumchroma.core.Pipeline.BuiltModel;
 import com.portablecreator.stratumchroma.core.Pipeline.ImageResult;
 import com.portablecreator.stratumchroma.core.Pipeline.PipelineInput;
+import com.portablecreator.stratumchroma.core.Png;
 import com.portablecreator.stratumchroma.core.Project;
 import com.portablecreator.stratumchroma.core.Shapes;
 import com.portablecreator.stratumchroma.core.Stl;
@@ -37,6 +40,7 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.Executor;
@@ -59,9 +63,9 @@ public final class AppState {
     public static final int MAX_ADDED = 7;
     static final int UNDO_LIMIT = 100;
     /** changes closer together than this are one step, so a slider drag undoes at once */
-    static final long UNDO_BURST_MS = 500;
+    public static final long UNDO_BURST_MS = 500;
     /** the slider README asks for ~150ms */
-    static final long DEBOUNCE_MS = 150;
+    public static final long DEBOUNCE_MS = 150;
     /** How long a dragged slider must rest before it runs (#118). */
     static final long SLIDER_SETTLE_MS = 300;
     static final int VIEW_STEP = 256;
@@ -96,11 +100,16 @@ public final class AppState {
 
     public record RecentProject(String path, String name, long savedAt, String thumb) {}
 
-    /** What one undo step restores. Images are not in it; adding, removing or swapping one clears the history. */
-    public record Edit(Settings settings, Map<Integer, String> overrides) {}
+    /** What one undo step restores. Images are not in it; adding, removing or swapping one clears the history.
+     *  The pixel edits are (#76), so Done and Revert edits undo like any change. */
+    public record Edit(Settings settings, Map<Integer, String> overrides, Map<String, Edited> edited) {}
+
+    /** One image's pixel edit (#76): its pixels as edited, and the effects among the edits, in order (E8), which
+     *  the palette replays on the original. */
+    public record Edited(RawImage pixels, List<Effect> effects) {}
 
     /** What the project looked like at the last new / open / save, compared by reference. */
-    public record Snapshot(Images images, Settings settings, Map<Integer, String> overrides) {}
+    public record Snapshot(Images images, Settings settings, Map<Integer, String> overrides, Map<String, Edited> edited) {}
 
     /** Settings > Image processing (#123). Remembered; it sized the Electron filter pool, which is not ported (#160). */
     public enum Processing { off, balanced, fast }
@@ -113,21 +122,39 @@ public final class AppState {
 
     private String projectName = "untitled";
     private Path projectPath;
+    /** a project converted on open (#76 E8): its file is copied once to this backup before the first save overwrites it; null for none */
+    private Path backupOnSave;
     private List<RecentProject> recent = List.of();
     private static final Images NO_IMAGES = new Images(null, List.of());
+    private static final Map<String, Edited> NO_EDITS = Map.of();
     // A fresh app starts clean: the same references as the snapshot.
     private Images images = NO_IMAGES;
     private Settings settings = Types.DEFAULT_SETTINGS;
     private Map<Integer, String> overrides = emptyOverrides();
-    private Snapshot clean = new Snapshot(images, settings, overrides);
+    /** Pixel edits (#76) by image key ('a' or a layer id): each image as edited, in place of its slot's pixels in
+     *  every run. Here, not in ImageSlot, since a change of images clears the undo history and an edit undoes. */
+    private Map<String, Edited> edited = NO_EDITS;
+    private Snapshot clean = new Snapshot(images, settings, overrides, edited);
     private List<Edit> past = List.of(), future = List.of();
 
     private ImageResult result;
     private BuiltModel model;
     private boolean modelStale, autoRender, outputOpen;
     private SvgArt svg;
+    /** What the shown SVG was traced from: the run's Snapshot, so a finer view alone does not trace again. */
+    private Snapshot svgFrom;
     private boolean running, exporting;
+    /** A path was picked for an export whose model is still being built (#234). */
+    private boolean exportQueued;
+    /** The image A whose Max colors suggestion (#68) has not landed yet: another change to the picture is coming. */
+    private ImageSlot suggestingFor;
     private Status status;
+    /** File work off the ui thread (#231): images being read, the open that may still land, the save being written. */
+    private int importing;
+    private Object opening;
+    private CompletableFuture<Void> saving;
+    /** Which project is open: replaced by New and by an open landing, so file work begun on another never lands in it. */
+    private Object project = new Object();
 
     private String modelView = "iso";
     private boolean libraryOpen, rulers;
@@ -135,6 +162,15 @@ public final class AppState {
     private RGB focusColor;
     private String selectedSide = "a";
     private String editing;
+    /** The image the pixel editor is open on (#76). */
+    private String editingKey;
+    private Runnable editFlush;
+    /** A run was asked for while the editor was open; it runs when the editor closes. */
+    private boolean heldRun;
+    /** The image the editor opens on next as this session ends (#256, `switchEdit`); null for none. */
+    private String switchTo;
+    /** An emit that records only: the editor goes from one image to the next without showing it closed between. */
+    private boolean quiet;
     private Picking picking;
     private boolean altHeld;
     private String altHex;
@@ -149,6 +185,7 @@ public final class AppState {
     private Images seenImages = images;
     private Settings seenSettings = settings;
     private Map<Integer, String> seenOverrides = overrides;
+    private Map<String, Edited> seenEdited = edited;
     private long lastEdit = Long.MIN_VALUE;
     private boolean restoring;
     /** The Result pane's size on screen in device px, rounded up to VIEW_STEP (#118); 0 until a pane reports. */
@@ -167,7 +204,8 @@ public final class AppState {
     private Settings lastSettings;
     /** What the last finished image run was made from: a run from the same is only a resize (a finer view). */
     private Snapshot lastRunFrom;
-    /** The run in flight builds the model (Auto-render, Render model, an export), not only the picture. */
+    /** The run in flight builds the output (the model: Auto-render, Render model, an export; or the SVG's trace),
+     *  not only the picture. */
     private boolean buildingModel;
 
     public AppState(Seams env) {
@@ -185,6 +223,17 @@ public final class AppState {
     public Images images() { return images; }
     public Settings settings() { return settings; }
     public Map<Integer, String> overrides() { return overrides; }
+    /** Every pixel edit, by image key (#76). */
+    public Map<String, Edited> edited() { return edited; }
+    /** The image `key` as edited, or null when it has no edit. */
+    public RawImage editedOf(String key) { String k = editKey(key); Edited e = k == null ? null : edited.get(k); return e == null ? null : e.pixels(); }
+    /** The effects image `key`'s edit applied, in order (#76 E8); empty when none. */
+    public List<Effect> effectsOf(String key) { String k = editKey(key); Edited e = k == null ? null : edited.get(k); return e == null ? List.of() : e.effects(); }
+    /** The pixel editor is open (#76); not editing(), which is the image settings panel. */
+    public boolean isEditing() { return editingKey != null; }
+    /** the helper thread, for the image editor's Apply (#250) */
+    public java.util.concurrent.Executor helper() { return env.helper(); }
+    public String editingKey() { return editingKey; }
     public Snapshot clean() { return clean; }
     public List<Edit> past() { return past; }
     public List<Edit> future() { return future; }
@@ -195,8 +244,12 @@ public final class AppState {
     public boolean outputOpen() { return outputOpen; }
     public SvgArt svg() { return svg; }
     public boolean running() { return running; }
+    /** A freshly loaded A's Max colors suggestion is still to land (#230). */
+    public boolean suggesting() { return suggestingFor != null && suggestingFor == images.a(); }
     public boolean buildingModel() { return buildingModel; }
     public boolean exporting() { return exporting; }
+    /** Images are being read, a project opened or saved (#231). */
+    public boolean busy() { return importing > 0 || opening != null || saving != null; }
     public Status status() { return status; }
     public String modelView() { return modelView; }
     public boolean libraryOpen() { return libraryOpen; }
@@ -218,7 +271,7 @@ public final class AppState {
 
     /** Derived: anything changed since the last new / open / save? */
     public boolean isDirty() {
-        return images != clean.images() || settings != clean.settings() || overrides != clean.overrides();
+        return images != clean.images() || settings != clean.settings() || overrides != clean.overrides() || edited != clean.edited();
     }
 
     /** Derived: is depth vetoed by the back-face rule right now? The last result knows best. */
@@ -253,7 +306,12 @@ public final class AppState {
      * here rather than in each action, so a new action cannot forget to be undoable.
      */
     private void emit() {
-        if (images != seenImages) {
+        // While the pixel editor is open (#76) its Clean-up settings are no step of their own: Done records one
+        // step from the state at open, so the seen state stays there until it closes.
+        boolean held = images == seenImages && editingKey != null;
+        if (held) {
+            // nothing to record
+        } else if (images != seenImages) {
             // A model of another base image is not this project's, out of date or not.
             if (images.a() != seenImages.a() && (model != null || svg != null || outputOpen)) {
                 model = null;
@@ -265,20 +323,24 @@ public final class AppState {
             future = List.of();
             // So does an armed eyedropper: its row index names a cluster of the old palette.
             picking = null;
-        } else if (!restoring && (settings != seenSettings || overrides != seenOverrides)) {
+        } else if (!restoring && (settings != seenSettings || overrides != seenOverrides || edited != seenEdited)) {
             long now = env.scheduler().nowMs();
             boolean burst = lastEdit != Long.MIN_VALUE && now - lastEdit < UNDO_BURST_MS;
             lastEdit = now;
             if (!burst) {
                 List<Edit> p = new ArrayList<>(past);
-                p.add(new Edit(seenSettings, seenOverrides));
+                p.add(new Edit(seenSettings, seenOverrides, seenEdited));
                 past = List.copyOf(p.subList(Math.max(0, p.size() - UNDO_LIMIT), p.size()));
                 future = List.of();
             }
         }
         seenImages = images;
-        seenSettings = settings;
-        seenOverrides = overrides;
+        if (!held) {
+            seenSettings = settings;
+            seenOverrides = overrides;
+            seenEdited = edited;
+        }
+        if (quiet) return;
         for (Runnable w : List.copyOf(watchers)) w.run();
         for (Runnable l : List.copyOf(listeners)) l.run();
     }
@@ -309,6 +371,8 @@ public final class AppState {
     private void schedule() { schedule(DEBOUNCE_MS); }
 
     private void schedule(long delay) {
+        // No run while the pixel editor is open (#76): closing it runs once.
+        if (editingKey != null) { heldRun = true; return; }
         if (runTimer != null) runTimer.run();
         // A slider being dragged runs once it has stopped moving, not on every step (#118).
         Runnable[] handle = new Runnable[1];
@@ -334,6 +398,33 @@ public final class AppState {
         return out;
     }
 
+    /** What a run is made from: each image as edited (#76); with any edit, the images as loaded with the edits'
+     *  effects replayed choose the palette (E8), so painting adds no color while an effect may renumber them. */
+    private PipelineInput runInput(Settings s) {
+        Map<String, RawImage> added = rawAdded();
+        PipelineInput in = new PipelineInput(pixelsOf("a", images.a().raw()), added, null, s);
+        if (edited.isEmpty()) return in;
+        Map<String, RawImage> asEdited = new LinkedHashMap<>(added);
+        asEdited.replaceAll(this::pixelsOf);
+        in.added = asEdited;
+        // The originals as loaded; replayOn puts their effects on them on the worker.
+        in.unedited = new Pipeline.Originals(images.a().raw(), added);
+        return in;
+    }
+
+    /** in's palette images with the effects of `ed` replayed (E8). Off the ui thread: the filters can take a second. */
+    private static void replayOn(PipelineInput in, Map<String, Edited> ed) {
+        if (in.unedited == null) return;
+        Map<String, RawImage> added = new LinkedHashMap<>(in.unedited.added());
+        added.replaceAll((k, raw) -> replayed(ed, k, raw));
+        in.unedited = new Pipeline.Originals(replayed(ed, "a", in.unedited.a()), added);
+    }
+
+    private RawImage pixelsOf(String key, RawImage raw) { Edited e = edited.get(key); return e == null ? raw : e.pixels(); }
+
+    /** The image as loaded with its edit's effects applied: what its palette is chosen from. */
+    private static RawImage replayed(Map<String, Edited> ed, String key, RawImage raw) { Edited e = ed.get(key); return e == null ? raw : Effects.applyCached(raw, e.effects()); }
+
     /**
      * One run in flight at a time. A request that arrives meanwhile only marks that another is needed, and
      * that one reads the latest state when it starts, so the worker never queues stale runs behind a busy one.
@@ -355,9 +446,8 @@ public final class AppState {
         Settings s = settings;
         // A run with nothing changed but the size the panes want (a window resize, #118) redraws the picture
         // only: the model and the SVG stay current, and nothing is marked out of date.
-        Snapshot from = new Snapshot(images, s, overrides);
+        Snapshot from = new Snapshot(images, s, overrides, edited);
         boolean viewOnly = from.equals(lastRunFrom);
-        boolean svgOpen = outputOpen && s.mode().equals("svg") && (!viewOnly || svg == null);
         boolean withModel = (!viewOnly && autoRender && outputOpen && s.mode().equals("3d")) || wantModel;
         inFlight = true;
         running = true;
@@ -365,11 +455,13 @@ public final class AppState {
         emit();
         // As fine as the Result pane shows it, and no finer (#118); the Mesh grid's size until a pane says.
         viewDrawn = viewNeed != 0 ? viewNeed : s.resolution();
-        PipelineInput in = new PipelineInput(images.a().raw(), rawAdded(), null, s);
+        PipelineInput in = runInput(s);
         in.overrides = overrides;
         in.viewMax = (double) viewDrawn;
+        Map<String, Edited> ed = edited;
         env.worker().execute(() -> {
             try {
+                replayOn(in, ed);
                 // The coarse picture first (#118), unless a newer change already waits; `running` stays on until the real one.
                 ImageResult r = Pipeline.runImageStage(in, early -> env.ui().execute(() -> {
                     if (again || runTimer != null) return;
@@ -377,7 +469,6 @@ public final class AppState {
                     emit();
                 }));
                 BuiltModel m = withModel ? Pipeline.buildModel(r, s) : null;
-                SvgArt art = svgOpen ? Svg.traceSvg(r.faceA.index(), r.faceA.width(), r.faceA.height(), r.palette, r.bounds.x(), r.bounds.y()) : null;
                 env.ui().execute(() -> {
                     lastImage = r;
                     lastSettings = s;
@@ -385,7 +476,6 @@ public final class AppState {
                     result = r;
                     if (m != null) { model = m; modelStale = false; }
                     else if (!viewOnly) modelStale = true;
-                    if (art != null) svg = art;
                     if (m != null) modelArrived(false);
                     runEnded();
                 });
@@ -406,11 +496,36 @@ public final class AppState {
             again = false;
             emit();
             regenerate();
-        } else {
+        } else if (runTimer == null && svgWanted()) traceNow(); // a pending run traces at its own end
+        else {
             running = false;
             emit();
             if (wantModel) buildModelNow();
         }
+    }
+
+    /** The SVG row is open and its art is not of the last image stage. */
+    private boolean svgWanted() {
+        return outputOpen && settings.mode().equals("svg") && lastImage != null && (svg == null || !lastRunFrom.equals(svgFrom));
+    }
+
+    /** The SVG of the last image stage, traced on the worker (#229): the picture shows first, and Generate SVG
+     *  on a current image stage costs the trace alone. */
+    private void traceNow() {
+        inFlight = true;
+        running = true;
+        buildingModel = true; // the output, not the picture
+        emit();
+        ImageResult r = lastImage;
+        Snapshot from = lastRunFrom;
+        env.worker().execute(() -> {
+            try {
+                SvgArt art = Svg.traceSvg(r.faceA.index(), r.faceA.width(), r.faceA.height(), r.palette, r.bounds.x(), r.bounds.y());
+                env.ui().execute(() -> { svg = art; svgFrom = from; runEnded(); });
+            } catch (RuntimeException err) {
+                env.ui().execute(() -> { fail(err); svgFrom = from; runEnded(); }); // svgFrom set: no retry loop
+            }
+        });
     }
 
     /** The model stage alone, on the worker's last image stage. */
@@ -475,12 +590,19 @@ public final class AppState {
         Settings before = settings;
         Images beforeImages = images;
         if (images.a() == null) return;
-        RawImage a = copy(images.a().raw());
-        Map<String, RawImage> added = new LinkedHashMap<>();
-        rawAdded().forEach((id, raw) -> added.put(id, copy(raw)));
-        CompletableFuture.supplyAsync(() -> Pipeline.suggestColors(a, before, added), env.helper())
+        // The images the palette is chosen from: as loaded, with their edits' effects (E8), replayed on the helper.
+        RawImage a0 = images.a().raw();
+        Map<String, RawImage> raw0 = rawAdded();
+        Map<String, Edited> ed = edited;
+        CompletableFuture.supplyAsync(() -> {
+                    RawImage a = copy(replayed(ed, "a", a0));
+                    Map<String, RawImage> added = new LinkedHashMap<>();
+                    raw0.forEach((id, raw) -> added.put(id, copy(replayed(ed, id, raw))));
+                    return Pipeline.suggestColors(a, before, added);
+                }, env.helper())
                 .thenAcceptAsync(n -> {
-                    if (settings != before || images != beforeImages || n <= settings.maxColors()) return;
+                    // Not while the editor is open: Done would record it as an undo step (#76 E8).
+                    if (settings != before || images != beforeImages || editingKey != null || n <= settings.maxColors()) return;
                     restoring = true;
                     settings = Records.with(settings, "maxColors", n);
                     autoColors = n;
@@ -522,8 +644,8 @@ public final class AppState {
         outputOpen = true;
         emit();
         if (settings.mode().equals("3d")) return renderModel();
-        // The SVG comes with the next run, now that its preview is open.
-        schedule(0);
+        // A run pending or in flight traces once it ends; else the last image stage is current, and only the trace runs.
+        if (!inFlight && runTimer == null && svgWanted()) traceNow();
         return CompletableFuture.completedFuture(null);
     }
 
@@ -557,6 +679,12 @@ public final class AppState {
     /** Only unsaved changes are worth a question; a fresh or just-saved project isn't. Save goes on only once
      *  the project is saved (#70). */
     public CompletableFuture<Boolean> confirmDiscard() {
+        // A save still being written: ask once it landed, so a project being saved is not asked about (#231).
+        if (saving != null) return saving.thenCompose(v -> confirmDiscard());
+        // An Apply still computing in the editor: flush once it landed, so its session is not lost unasked (#250).
+        CompletableFuture<Void> pending = editPending.get();
+        if (editingKey != null && !pending.isDone()) return pending.thenCompose(v -> confirmDiscard());
+        flushEdit();
         if (!isDirty()) return CompletableFuture.completedFuture(true);
         boolean canSave = images.a() != null;
         List<Action> actions = new ArrayList<>(List.of(new Action("cancel", "Cancel"), new Action("discard", "Don't save")));
@@ -573,14 +701,76 @@ public final class AppState {
     // ---- images ----
 
     public void importFromBytes(byte[] bytes, String name, Path path) {
-        // A full project never has an image replaced (#74: a drop used to overwrite B, past undo).
-        if (images.a() != null && images.added().size() >= MAX_ADDED) {
-            status = new Status("warning", name + " wasn't added. A project holds " + (MAX_ADDED + 1) + " images. Remove one to add another.");
+        if (refused(name)) return;
+        RawImage raw;
+        try {
+            raw = env.decoder().decode(bytes, name);
+        } catch (RuntimeException err) {
+            fail(err);
             emit();
             return;
         }
+        importDecoded(bytes, raw, name, path);
+    }
+
+    /** Layers are locked while the pixel editor is open (#76), and a full project never has an image replaced
+     *  (#74: a drop used to overwrite B, past undo). */
+    private boolean refused(String name) {
+        if (editingKey != null) return true;
+        if (images.a() != null && images.added().size() >= MAX_ADDED) {
+            status = new Status("warning", name + " wasn't added. A project holds " + (MAX_ADDED + 1) + " images. Remove one to add another.");
+            emit();
+            return true;
+        }
+        return false;
+    }
+
+    private record ReadFile(Path path, byte[] bytes, RawImage raw, Exception err) {}
+
+    /** Picked or dropped files (#231): read and decoded on the helper, then added in order on the ui thread, each
+     *  checked against the editor and the image limit as it lands. Completes on the ui thread once all landed. */
+    public CompletableFuture<Void> importFiles(List<Path> files) {
+        if (files.isEmpty()) return CompletableFuture.completedFuture(null);
+        Status adding = new Status("progress", files.size() == 1 ? "Adding " + files.getFirst().getFileName() + "…" : "Adding " + files.size() + " images…");
+        importing++;
+        Object into = project;
+        status = adding;
+        emit();
+        CompletableFuture<Void> landed = CompletableFuture.completedFuture(null);
+        for (int i = 0; i < files.size(); i++) {
+            Path f = files.get(i);
+            boolean last = i == files.size() - 1;
+            CompletableFuture<ReadFile> read = CompletableFuture.supplyAsync(() -> {
+                byte[] bytes = null;
+                try {
+                    bytes = Files.readAllBytes(f);
+                    return new ReadFile(f, bytes, env.decoder().decode(bytes, f.getFileName().toString()), null);
+                } catch (IOException | RuntimeException e) {
+                    return new ReadFile(f, bytes, null, e);
+                }
+            }, env.helper());
+            landed = landed.thenCompose(v -> read).thenAcceptAsync(r -> {
+                // A new project or an open came meanwhile: the rest of the drop belongs to the old one.
+                if (project != into) return;
+                String name = r.path().getFileName().toString();
+                if (status == adding) status = null;
+                if (r.err() instanceof IOException e) setStatus(new Status("danger", "Couldn't read " + name + ": " + e.getMessage()));
+                else if (r.err() != null) { fail(r.err()); emit(); }
+                else importDecoded(r.bytes(), r.raw(), name, r.path());
+                // Still reading the rest: say so, unless this one left a warning or an error.
+                if (!last && status == null) setStatus(adding);
+            }, env.ui());
+        }
+        return landed.whenCompleteAsync((v, e) -> {
+            importing--;
+            if (status == adding) status = null;
+            emit();
+        }, env.ui());
+    }
+
+    private void importDecoded(byte[] bytes, RawImage raw, String name, Path path) {
+        if (refused(name)) return;
         try {
-            RawImage raw = env.decoder().decode(bytes, name);
             ImageSlot slot = new ImageSlot(name, path, raw.width(), raw.height(), bytes.length, bytes, raw);
             // First import is side A, the next are added on top, side B first.
             boolean sideA = images.a() == null;
@@ -592,7 +782,7 @@ public final class AppState {
 
             // A fresh side A sets Max colors from the image (#68); opening a project keeps its own, and a new B
             // leaves the shared value alone. It runs alongside the first run (#118), and lands below once both match.
-            CompletableFuture<Integer> suggesting = sideA ? suggestInParallel(raw, settings) : null;
+            CompletableFuture<Integer> suggestion = sideA ? suggestInParallel(raw, settings) : null;
 
             if (sideA) images = new Images(slot, images.added());
             else {
@@ -623,14 +813,18 @@ public final class AppState {
             schedule(0);
             // On a Shape's base a new layer starts placed (#52), so its colors count at once (#74).
             if (shapedB) raiseColorsForLayers();
-            if (suggesting != null) {
+            if (suggestion != null) {
                 Settings loadedSettings = settings;
                 Map<Integer, String> loadedOverrides = overrides;
-                // Only once the first picture is fully rendered do the colors change (#118).
-                CompletableFuture<Void> rendered = when(() -> !running && runTimer == null && result != null);
-                suggesting.thenCombine(rendered, (n, v) -> n).thenAcceptAsync(n -> {
+                // Only once the first picture is fully rendered do the colors change (#118); a failed run lands it too,
+                // so `suggesting` never stays on.
+                CompletableFuture<Void> rendered = when(() -> !running && runTimer == null);
+                suggestingFor = slot; // set here, next to the continuation that clears it
+                suggestion.thenCombine(rendered, (n, v) -> n).thenAcceptAsync(n -> {
+                    if (suggestingFor == slot) suggestingFor = null;
                     // Any edit since the load (a slider, a removal, another image) wins over the suggestion.
-                    if (n == null || images.a() != slot || settings != loadedSettings || overrides != loadedOverrides) return;
+                    // So does opening the editor: landing then, Done would record it as an undo step (#76 E8).
+                    if (n == null || result == null || images.a() != slot || settings != loadedSettings || overrides != loadedOverrides || editingKey != null) { emit(); return; }
                     if (n == settings.maxColors()) { autoColors = n; emit(); return; }
                     // Part of loading, not an undo step: the user didn't make it.
                     restoring = true;
@@ -674,6 +868,7 @@ public final class AppState {
             return;
         }
         if (images.a() == null) return;
+        closeEditor();
         // Its settings would describe an image that is gone, or moved to A.
         editing = null;
         // Dropping A promotes the first layer (B) rather than leaving an empty primary.
@@ -683,12 +878,15 @@ public final class AppState {
         if (first != null && b != null) {
             // B becomes the base, with its own clean-up.
             images = new Images(b, images.added().stream().filter(x -> !x.id().equals(first.id())).toList());
+            // B's edit comes with it to A; A's goes with A.
+            edited = rekeyed(edited, Map.of(first.id(), "a"), "a");
             selectedSide = "a";
             settings = Records.with(withCleanup(s, first.cleanup()), "added", List.copyOf(s.added().subList(1, s.added().size())));
             emit();
             schedule(0);
         } else {
             images = NO_IMAGES;
+            edited = NO_EDITS;
             result = null;
             model = null;
             modelStale = false;
@@ -699,8 +897,10 @@ public final class AppState {
     /** remove an added image and its settings entry (#74) */
     public void removeLayer(String id) {
         if (layerSlot(images, id) == null) return;
+        closeEditor();
         editing = null;
         images = new Images(images.a(), images.added().stream().filter(x -> !x.id().equals(id)).toList());
+        edited = rekeyed(edited, Map.of(), id);
         selectedSide = "a";
         settings = Records.with(settings, "added", settings.added().stream().filter(e -> !e.id().equals(id)).toList());
         emit();
@@ -711,11 +911,14 @@ public final class AppState {
     public void makePrimary(String id) {
         ImageSlot b = layerSlot(images, id);
         if (images.a() == null || b == null) return;
+        closeEditor();
         ImageSlot a = images.a();
         Settings s = settings;
         int i = indexOfId(s.added(), id);
         AddedImage sb = s.added().get(i);
         images = new Images(b, images.added().stream().map(x -> x.id().equals(id) ? new Layer(id, a) : x).toList());
+        // Each edit goes with its image.
+        edited = rekeyed(edited, Map.of("a", id, id, "a"));
         // The panel follows the image it was editing to its new side.
         editing = "a".equals(editing) ? id : id.equals(editing) ? "a" : editing;
         // Each image keeps its clean-up across the swap; under a Shape each keeps its placement too (#52).
@@ -745,6 +948,137 @@ public final class AppState {
     }
 
     public void selectSide(String key) { selectedSide = key; emit(); }
+
+    // ---- pixel edits (#76) ----
+
+    /** Open the pixel editor on one image: false while it is open on another, or for no image. Nothing runs
+     *  and no undo step is recorded until it closes. */
+    public boolean beginEdit(String key) {
+        if (editingKey != null || images.a() == null) return false;
+        String k = editKey(key);
+        if (k == null || slotOf(images, settings, k) == null) return false;
+        editingKey = k;
+        selectedSide = k;
+        emit();
+        return true;
+    }
+
+    /** Done: `image` is the edited copy, never written to again (runs cache by identity); null keeps the
+     *  image as loaded. One undo step for the edit (a setting changed meanwhile is part of it), and one run.
+     *  The editor paints in place, so the copy keeps the size of the image it edits (an opened edit may differ
+     *  from its original). */
+    public void commitEdit(String key, RawImage image) {
+        String k = editKey(key);
+        Edited cur = k == null ? null : edited.get(k);
+        commitEdit(key, image, cur == null ? List.of() : cur.effects());
+    }
+
+    /** Done with the effects the edit applied, in order (#76 E8): the palette replays them on the original, so a
+     *  change in them renumbers the colors and clears removals and overrides as Max colors does. null image: no
+     *  edit, and so no effects. */
+    public void commitEdit(String key, RawImage image, List<Effect> effects) {
+        String k = editKey(key);
+        if (editingKey == null || !editingKey.equals(k)) return;
+        Edited curEdit = edited.get(k);
+        RawImage cur = curEdit == null ? null : curEdit.pixels();
+        ImageSlot slot = slotOf(images, settings, k);
+        int w = cur != null ? cur.width() : slot.width(), h = cur != null ? cur.height() : slot.height();
+        if (image != null && (image.width() != w || image.height() != h)) return;
+        Map<String, Edited> was = edited;
+        Map<String, Edited> next = new LinkedHashMap<>(edited);
+        if (image == null) next.remove(k);
+        else next.put(k, new Edited(image, List.copyOf(effects)));
+        if (!next.equals(edited)) {
+            renumberIfEffectsChange(curEdit, next.get(k));
+            edited = Collections.unmodifiableMap(next);
+        }
+        boolean held = heldRun;
+        String nextKey = switchTo;
+        switchTo = null;
+        closeEditor();
+        // Clean-up moved and put back while editing is no change: emit compares by reference.
+        if (settings.equals(seenSettings)) settings = seenSettings;
+        // Its own step, never folded into a setting changed just before.
+        lastEdit = Long.MIN_VALUE;
+        quiet = nextKey != null;
+        try { emit(); } finally { quiet = false; }
+        lastEdit = Long.MIN_VALUE;
+        if (nextKey != null) {
+            // Straight on to the next image (#256): the run waits for that session's Done.
+            editingKey = nextKey;
+            selectedSide = nextKey;
+            emit();
+        }
+        if (held || edited != was) schedule(0);
+    }
+
+    /**
+     * Another image while the editor is open (#256): `end` ends this session (the editor's Done, or its discard),
+     * and the editor opens on `key` with no closed state shown between. The session is its own undo step as with
+     * Done; false (and nothing changes) for the image already open, no session or no such image.
+     */
+    public boolean switchEdit(String key, Runnable end) {
+        String k = editKey(key);
+        if (editingKey == null || k == null || k.equals(editingKey) || slotOf(images, settings, k) == null) return false;
+        switchTo = k;
+        try { end.run(); } finally { switchTo = null; }
+        return k.equals(editingKey);
+    }
+
+    /** The editor's Done, set by the app: its strokes live in the editor until then (#76). */
+    public void setEditFlush(Runnable done) { editFlush = done; }
+    /** the editor's work still landing (an Apply on the helper, #250), which a flush must wait for */
+    private java.util.function.Supplier<CompletableFuture<Void>> editPending = () -> CompletableFuture.completedFuture(null);
+    public void setEditPending(java.util.function.Supplier<CompletableFuture<Void>> pending) { editPending = pending; }
+
+    /** Saving, closing, New and Open first commit an open session, as Done does, so its strokes are saved
+     *  or asked about rather than dropped. */
+    private void flushEdit() { if (editingKey != null && editFlush != null) editFlush.run(); }
+
+    /** Close the editor without a change to its image. */
+    public void cancelEdit() {
+        if (editingKey != null) commitEdit(editingKey, editedOf(editingKey));
+    }
+
+    /** Drop an image's edit, outside the editor (inside, Done with null does it): one undo step. */
+    public void revertEdits(String key) {
+        String k = editKey(key);
+        if (editingKey != null || k == null || !edited.containsKey(k)) return;
+        renumberIfEffectsChange(edited.get(k), null);
+        edited = rekeyed(edited, Map.of(), k);
+        emit();
+        schedule(0);
+    }
+
+    /** Effects choose the palette (E8): when they change, removals, overrides and the depth order go, as with Max colors. */
+    private void renumberIfEffectsChange(Edited from, Edited to) {
+        List<Effect> a = from == null ? List.of() : from.effects(), b = to == null ? List.of() : to.effects();
+        if (a.equals(b)) return;
+        settings = Records.with(settings, Map.of("removedColors", List.of(), "depth", clearedDepth(settings.depth())));
+        overrides = emptyOverrides();
+    }
+
+    /** Ends a session without emitting: removing or swapping images closes the editor on them. */
+    private void closeEditor() {
+        editingKey = null;
+        heldRun = false;
+    }
+
+    /** 'a', or the layer id a key names ('b' too); null for none. */
+    private String editKey(String key) {
+        if (key.equals("a")) return "a";
+        AddedImage e = Types.layerOf(settings, key);
+        return e == null ? null : e.id();
+    }
+
+    /** `edits` with keys renamed by `moves` and the `dropped` ones left out; the same map when nothing changes. */
+    private static Map<String, Edited> rekeyed(Map<String, Edited> edits, Map<String, String> moves, String... dropped) {
+        Map<String, Edited> out = new LinkedHashMap<>();
+        List<String> gone = List.of(dropped);
+        edits.forEach((k, v) -> { if (!gone.contains(k)) out.put(moves.getOrDefault(k, k), v); });
+        // A move onto a dropped key (B's edit onto A's) wins over the dropped one.
+        return out.equals(edits) ? edits : out.isEmpty() ? NO_EDITS : Collections.unmodifiableMap(out);
+    }
 
     /** open an image's settings in place of the model view; it also selects it */
     public void editImage(String key) {
@@ -1122,35 +1456,40 @@ public final class AppState {
     }
 
     public void undo() {
-        if (past.isEmpty()) return;
+        // The editor has its own history (#76).
+        if (past.isEmpty() || editingKey != null) return;
         Edit to = past.getLast();
         Settings was = settings;
         Map<Integer, String> wasOverrides = overrides;
+        Map<String, Edited> wasEdited = edited;
         restoring = true;
         settings = to.settings();
         overrides = to.overrides();
+        edited = to.edited();
         past = List.copyOf(past.subList(0, past.size() - 1));
-        future = appended(future, new Edit(was, wasOverrides));
+        future = appended(future, new Edit(was, wasOverrides, wasEdited));
         emit();
         restoring = false;
         lastEdit = Long.MIN_VALUE;
-        if (!onlyGuides(was, to.settings()) || wasOverrides != to.overrides()) schedule(0);
+        if (!onlyGuides(was, to.settings()) || wasOverrides != to.overrides() || wasEdited != to.edited()) schedule(0);
     }
 
     public void redo() {
-        if (future.isEmpty()) return;
+        if (future.isEmpty() || editingKey != null) return;
         Edit to = future.getLast();
         Settings was = settings;
         Map<Integer, String> wasOverrides = overrides;
+        Map<String, Edited> wasEdited = edited;
         restoring = true;
         settings = to.settings();
         overrides = to.overrides();
+        edited = to.edited();
         future = List.copyOf(future.subList(0, future.size() - 1));
-        past = appended(past, new Edit(was, wasOverrides));
+        past = appended(past, new Edit(was, wasOverrides, wasEdited));
         emit();
         restoring = false;
         lastEdit = Long.MIN_VALUE;
-        if (!onlyGuides(was, to.settings()) || wasOverrides != to.overrides()) schedule(0);
+        if (!onlyGuides(was, to.settings()) || wasOverrides != to.overrides() || wasEdited != to.edited()) schedule(0);
     }
 
     /** ruler guides (#65): undoable and saved, but display only, so no run */
@@ -1178,7 +1517,11 @@ public final class AppState {
     }
 
     /** swatch under the pointer or focus; the image view fades every other color */
-    public void setFocusColor(RGB c) { focusColor = c; emit(); }
+    public void setFocusColor(RGB c) {
+        if (java.util.Objects.equals(focusColor, c)) return;
+        focusColor = c;
+        emit();
+    }
     /** Alt held (#56): every eyedropper shows; let go, the marked row goes too */
     public void setAltHeld(boolean on) {
         if (altHeld == on) return;
@@ -1204,9 +1547,13 @@ public final class AppState {
             images = none;
             settings = Types.DEFAULT_SETTINGS;
             overrides = noOverrides;
-            clean = new Snapshot(none, Types.DEFAULT_SETTINGS, noOverrides);
+            edited = NO_EDITS;
+            closeEditor();
+            project = new Object();
+            clean = new Snapshot(none, Types.DEFAULT_SETTINGS, noOverrides, NO_EDITS);
             projectName = "untitled";
             projectPath = null;
+            backupOnSave = null;
             result = null;
             status = null;
             selectedSide = "a";
@@ -1217,30 +1564,107 @@ public final class AppState {
     }
 
     public CompletableFuture<Void> openProject() {
-        return confirmDiscard().thenAccept(ok -> {
-            if (!ok) return;
+        return confirmDiscard().thenCompose(ok -> {
+            if (!ok) return CompletableFuture.<Void>completedFuture(null);
             Path picked = env.dialogs().openProject();
-            if (picked != null) applyOpened(picked);
+            return picked != null ? applyOpened(picked) : CompletableFuture.<Void>completedFuture(null);
         });
     }
 
     public CompletableFuture<Void> openRecent(Path path) {
-        return confirmDiscard().thenAccept(ok -> { if (ok) applyOpened(path); });
+        return confirmDiscard().thenCompose(ok -> ok ? applyOpened(path) : CompletableFuture.<Void>completedFuture(null));
     }
 
-    /** Load a .scproj into the app, or report why it couldn't be (main's openProjectAt and store.ts's applyOpened). */
-    private void applyOpened(Path path) {
+    /** A project read and decoded off the ui thread (#231); gone when the file couldn't be read. */
+    private record Opened(boolean gone, ImageSlot a, List<Layer> added, Settings settings, Map<Integer, String> overrides,
+                          Map<String, Edited> edited, List<String> lost, List<String> rebuilt,
+                          Settings fileSettings, boolean reset, int version, String thumb) {}
+
+    /** Load a .scproj into the app, or report why it couldn't be (main's openProjectAt and store.ts's applyOpened).
+     *  Read, parsed and decoded on the helper (#231); it lands on the ui thread only if nothing newer came meanwhile
+     *  (another open, a new project, an image added or edited). Completes once it landed or was dropped. */
+    private CompletableFuture<Void> applyOpened(Path path) {
         String fileName = path.getFileName().toString();
+        Object token = new Object();
+        Images imagesBefore = images;
+        Map<String, Edited> editedBefore = edited;
+        String editingBefore = editingKey;
+        Status reading = new Status("progress", "Opening " + fileName + "…");
+        opening = token;
+        status = reading;
+        emit();
+        return CompletableFuture.supplyAsync(() -> readProject(path, fileName), env.helper()).handleAsync((o, err) -> {
+            CompletableFuture<Void> none = CompletableFuture.completedFuture(null);
+            if (opening != token) return none;
+            opening = null;
+            // A setting changed meanwhile is replaced by the open, as any open replaces the project's settings.
+            if (images != imagesBefore || edited != editedBefore || !Objects.equals(editingKey, editingBefore)) {
+                status = new Status("warning", fileName + " wasn't opened: the project changed while it was read. Open it again.");
+                emit();
+                return none;
+            }
+            if (err != null) {
+                fail(err);
+                emit();
+                return none;
+            }
+            if (o.gone()) {
+                // Gone or unreadable: drop it from the recent list so it stops offering.
+                List<RecentProject> list = readRecent().stream().filter(r -> !r.path().equals(path.toString())).toList();
+                try { writeRecent(list); } catch (IOException ignored) {}
+                status = new Status("danger", "Couldn't open " + fileName + ". It may have been moved or deleted.");
+                loadRecent();
+                return none;
+            }
+            try {
+                images = new Images(o.a(), List.copyOf(o.added()));
+                settings = o.settings();
+                overrides = o.overrides();
+                edited = o.edited().isEmpty() ? NO_EDITS : Collections.unmodifiableMap(o.edited());
+                closeEditor();
+                project = new Object();
+                // A project just opened has nothing unsaved, unless it was converted (#76 E8): then the file still holds
+                // the old settings, so closing asks, and the first save keeps a copy of the old file.
+                boolean converted = o.fileSettings() != null;
+                clean = new Snapshot(images, converted ? o.fileSettings() : settings, overrides, edited);
+                backupOnSave = converted ? backupPath(path, o.version()) : null;
+                projectName = projectNameFrom(fileName);
+                projectPath = path;
+                selectedSide = o.added().isEmpty() ? "a" : o.added().get(0).id();
+                autoColors = null;
+                editing = null;
+                List<String> lost = o.lost(), rebuilt = o.rebuilt(), notes = new ArrayList<>();
+                if (!lost.isEmpty()) notes.add("Couldn't read the pixel edits of " + String.join(", ", lost) + ". " + (lost.size() == 1 ? "It opened" : "They opened") + " as loaded.");
+                if (!rebuilt.isEmpty()) notes.add("Couldn't read the painting on " + String.join(", ", rebuilt) + ". Its effects were applied again.");
+                if (converted) notes.add("The clean-up and transparent colors are now pixel edits" + (o.reset() ? ", so removed and recolored colors were reset." : ".") + " Saving keeps a copy of the old file.");
+                status = notes.isEmpty() ? null : new Status("warning", String.join(" ", notes));
+                emit();
+                schedule(0);
+                RecentProject entry = new RecentProject(path.toString(), projectNameFrom(fileName), env.scheduler().nowMs(), o.thumb());
+                // The recent list is written on the helper too; the open completes once it is.
+                return CompletableFuture.supplyAsync(() -> {
+                    try { return remember(entry); } catch (IOException e) { throw new CompletionException(e); }
+                }, env.helper()).<Void>handleAsync((list, e) -> {
+                    if (e != null) fail(e);
+                    else recent = list;
+                    emit();
+                    return null;
+                }, env.ui());
+            } catch (RuntimeException e) {
+                fail(e);
+                emit();
+            }
+            return none;
+        }, env.ui()).thenCompose(f -> f);
+    }
+
+    /** The helper's part of an open: no app state is read or written here. */
+    private Opened readProject(Path path, String fileName) {
         String text;
         try {
             text = Files.readString(path, StandardCharsets.UTF_8);
         } catch (IOException e) {
-            // Gone or unreadable: drop it from the recent list so it stops offering.
-            List<RecentProject> list = readRecent().stream().filter(r -> !r.path().equals(path.toString())).toList();
-            try { writeRecent(list); } catch (IOException ignored) {}
-            status = new Status("danger", "Couldn't open " + fileName + ". It may have been moved or deleted.");
-            loadRecent();
-            return;
+            return new Opened(true, null, null, null, null, null, null, null, null, false, 0, null);
         }
         try {
             Project.ProjectFile project = Project.parseProject(text, fileName);
@@ -1256,57 +1680,154 @@ public final class AppState {
             ImageSlot b = first == null ? null : added.stream().filter(x -> x.id().equals(first.id())).map(Layer::slot).findFirst().orElse(null);
             Settings s = Boolean.TRUE.equals(project.faceFromCanvas()) && b != null
                     ? Project.fromCanvasFace(project.settings(), aRaw, b.width(), b.height()) : project.settings();
-            images = new Images(a, List.copyOf(added));
-            settings = s;
-            overrides = project.overrides();
-            // A project just opened has nothing unsaved.
-            clean = new Snapshot(images, settings, overrides);
-            projectName = projectNameFrom(fileName);
-            projectPath = path;
-            selectedSide = added.isEmpty() ? "a" : added.get(0).id();
-            autoColors = null;
-            editing = null;
-            status = null;
-            emit();
-            remember(new RecentProject(path.toString(), projectNameFrom(fileName), env.scheduler().nowMs(), env.decoder().thumbnail(aRaw)));
-            loadRecent();
-            schedule(0);
-        } catch (Project.ProjectException | IOException | RuntimeException err) {
-            fail(err);
-            emit();
+            // An edit that doesn't decode is left out, not the whole project; its size is the edit's own (#76).
+            Map<String, Edited> opened = new LinkedHashMap<>();
+            List<String> lost = new ArrayList<>(), rebuilt = new ArrayList<>();
+            if (project.edited() != null)
+                project.edited().forEach((k, bytes) -> {
+                    String name = k.equals("a") ? pa.name() : project.images().added().stream().filter(x -> x.id().equals(k)).map(Project.AddedProjectImage::name).findFirst().orElse(k);
+                    List<Effect> fx = project.effects() == null || project.effects().get(k) == null ? List.of() : project.effects().get(k);
+                    try {
+                        RawImage raw = env.decoder().decode(bytes, name);
+                        if (raw.width() <= 0 || raw.height() <= 0 || raw.data().length != raw.width() * raw.height() * 4) throw new IllegalArgumentException(name);
+                        opened.put(k, new Edited(raw, fx));
+                    } catch (RuntimeException e) {
+                        // Its effects still rebuild most of it on the original: only the painting is lost.
+                        RawImage orig = k.equals("a") ? aRaw : added.stream().filter(x -> x.id().equals(k)).map(x -> x.slot().raw()).findFirst().orElse(null);
+                        if (!fx.isEmpty() && orig != null) { opened.put(k, new Edited(Effects.apply(orig, fx), fx)); rebuilt.add(name); }
+                        else lost.add(name);
+                    }
+                });
+            // Old clean-up settings become effects (#76 E8), here on the helper, since replaying them is image work.
+            Settings converted = fromProjectSettings(s, new Images(a, added), opened);
+            // Effects choose the palette, so a conversion renumbers it as Max colors does: the saved ids no longer
+            // name the same colors, so removals, overrides and the depth order go.
+            boolean renumbered = converted != s;
+            boolean reset = renumbered && (!s.removedColors().isEmpty() || !project.overrides().isEmpty());
+            if (renumbered) converted = Records.with(converted, Map.of("removedColors", List.of(), "depth", clearedDepth(converted.depth())));
+            int version = renumbered ? JSON.readTree(text).path("version").asInt(Project.PROJECT_VERSION) : 0;
+            return new Opened(false, a, added, converted, renumbered ? emptyOverrides() : project.overrides(), opened, lost, rebuilt,
+                    renumbered ? s : null, reset, version, env.decoder().thumbnail(aRaw));
+        } catch (Project.ProjectException | IOException e) {
+            throw new CompletionException(e);
         }
     }
 
-    /** Saves to the project's file, or asks where; completes once saved, cancelled or failed (ui thread). */
+    /**
+     * An old project's clean-up effect settings and transparent keys (#76 E8) become an edit of their image, its
+     * effects labelled Effects.FROM_PROJECT and applied on top of any saved edit, and the settings are cleared;
+     * `opened` gets those edits. A project with them all off is left as it is, so it saves as it was. Runs on the
+     * helper, as part of reading the file (#231).
+     */
+    private static Settings fromProjectSettings(Settings s, Images images, Map<String, Edited> opened) {
+        List<String> keys = new ArrayList<>(List.of("a"));
+        for (Layer x : images.added()) keys.add(x.id());
+        Settings out = s;
+        for (String k : keys) {
+            Cleanup c = Types.cleanupOf(s, k);
+            List<Effect> fx = Effects.fromSettings(c);
+            AddedImage e = k.equals("a") ? null : Types.layerOf(s, k);
+            if (fx.isEmpty() || (!k.equals("a") && e == null)) continue;
+            Edited was = opened.get(k);
+            RawImage raw = k.equals("a") ? images.a().raw() : layerSlot(images, k).raw();
+            List<Effect> all = new ArrayList<>(was == null ? List.of() : was.effects());
+            all.addAll(fx);
+            // Unpainted, the edit is the original replayed: the very image the palette is chosen from.
+            RawImage px = was == null ? Effects.applyCached(raw, all) : Effects.apply(was.pixels(), fx);
+            opened.put(k, new Edited(px, List.copyOf(all)));
+            Cleanup cleared = Effects.withoutEffectSettings(c);
+            out = k.equals("a") ? withCleanup(out, cleared)
+                    : Records.with(out, "added", withAdded(out, indexOfId(out.added(), k), Map.of("cleanup", cleared)));
+        }
+        return out;
+    }
+
+    /** `<name>.v<version>.scproj` beside a project's file: the copy a converted project keeps of it. */
+    static Path backupPath(Path file, int version) {
+        String n = file.getFileName().toString();
+        String stem = n.toLowerCase(java.util.Locale.ROOT).endsWith(".scproj") ? n.substring(0, n.length() - ".scproj".length()) : n;
+        return file.resolveSibling(stem + ".v" + version + ".scproj");
+    }
+
+    /** `path`, or `<stem> (2).scproj`, (3), … : the first that is not a file yet. */
+    static Path freeName(Path path) {
+        String n = path.getFileName().toString(), stem = n.substring(0, n.length() - ".scproj".length());
+        Path p = path;
+        for (int i = 2; Files.exists(p); i++) p = path.resolveSibling(stem + " (" + i + ").scproj");
+        return p;
+    }
+
+    /** Saves to the project's file, or asks where; completes once saved, cancelled or failed (ui thread). The file is
+     *  built and written on the helper (#231), from the state as it was when asked: a change meanwhile stays unsaved.
+     *  A project converted on open (#76 E8) first copies its old file aside, once. */
     public CompletableFuture<Void> saveProject() {
+        // An Apply still computing in the editor: save once it landed, with the session in it (#250).
+        CompletableFuture<Void> pending = editPending.get();
+        if (editingKey != null && !pending.isDone()) return pending.thenCompose(v -> saveProject());
+        flushEdit();
+        if (saving != null) return saving;
         Images imgs = images;
         Settings s = settings;
         Map<Integer, String> ov = overrides;
+        Map<String, Edited> ed = edited;
+        String title = projectName;
+        Object saved = project;
         if (imgs.a() == null) return CompletableFuture.completedFuture(null);
-        try {
-            // In layer order, so an older 2a app pairs them by position.
-            List<Project.AddedProjectImage> added = new ArrayList<>();
-            for (AddedImage e : s.added())
-                for (Layer x : imgs.added()) if (x.id().equals(e.id())) added.add(new Project.AddedProjectImage(x.slot().name(), x.slot().bytes(), x.id()));
-            String text = Project.buildProject(new Project.ProjectFile(projectName, s, ov,
-                    new Project.Images(new Project.ProjectImage(imgs.a().name(), imgs.a().bytes()), added), null));
-            Path target = projectPath != null ? projectPath : env.dialogs().saveProject(projectName + ".scproj");
-            if (target == null) return CompletableFuture.completedFuture(null);
-            Files.writeString(target, text, StandardCharsets.UTF_8);
-            // Named after the file it was saved as, which is what the app shows too.
-            String name = projectNameFrom(target.getFileName().toString());
-            remember(new RecentProject(target.toString(), name, env.scheduler().nowMs(), env.decoder().thumbnail(imgs.a().raw())));
-            clean = new Snapshot(imgs, s, ov);
-            projectPath = target;
-            projectName = name;
-            status = new Status("success", "Project saved.", target);
-            emit();
-            loadRecent();
-        } catch (IOException | RuntimeException err) {
-            fail(err);
-            emit();
-        }
-        return CompletableFuture.completedFuture(null);
+        Path target = projectPath != null ? projectPath : env.dialogs().saveProject(projectName + ".scproj");
+        if (target == null) return CompletableFuture.completedFuture(null);
+        // Before a converted project's file is overwritten, once, under a name no file has yet.
+        Path backup = backupOnSave != null && target.equals(projectPath) ? backupOnSave : null;
+        Path[] kept = new Path[1];
+        Status writing = new Status("progress", "Saving " + target.getFileName() + "…");
+        status = writing;
+        CompletableFuture<Void> done = new CompletableFuture<>();
+        saving = done;
+        emit();
+        CompletableFuture.supplyAsync(() -> {
+            try {
+                // In layer order, so an older 2a app pairs them by position.
+                List<Project.AddedProjectImage> added = new ArrayList<>();
+                for (AddedImage e : s.added())
+                    for (Layer x : imgs.added()) if (x.id().equals(e.id())) added.add(new Project.AddedProjectImage(x.slot().name(), x.slot().bytes(), x.id()));
+                Map<String, byte[]> edits = new LinkedHashMap<>();
+                Map<String, List<Effect>> effects = new LinkedHashMap<>();
+                ed.forEach((k, e) -> {
+                    edits.put(k, Png.encode(e.pixels()));
+                    if (!e.effects().isEmpty()) effects.put(k, e.effects());
+                });
+                String text = Project.buildProject(new Project.ProjectFile(title, s, ov,
+                        new Project.Images(new Project.ProjectImage(imgs.a().name(), imgs.a().bytes()), added), null, edits, effects));
+                if (backup != null && Files.exists(target)) kept[0] = Files.copy(target, freeName(backup));
+                Files.writeString(target, text, StandardCharsets.UTF_8);
+                // Named after the file it was saved as, which is what the app shows too.
+                return remember(new RecentProject(target.toString(), projectNameFrom(target.getFileName().toString()), env.scheduler().nowMs(), env.decoder().thumbnail(imgs.a().raw())));
+            } catch (IOException e) {
+                throw new CompletionException(e);
+            }
+        }, env.helper()).whenCompleteAsync((list, err) -> {
+            try {
+                saving = null;
+                // Copied once, even if the write then failed: a retry needs no second copy.
+                if (kept[0] != null && project == saved) backupOnSave = null;
+                if (err != null) fail(err);
+                else {
+                    // Another project opened meanwhile keeps its own path, name and unsaved state.
+                    if (project == saved) {
+                        clean = new Snapshot(imgs, s, ov, ed);
+                        projectPath = target;
+                        projectName = projectNameFrom(target.getFileName().toString());
+                        backupOnSave = null;
+                    }
+                    if (status == writing || status == null)
+                        status = new Status("success", kept[0] == null ? "Project saved." : "Project saved. The old file was kept as " + kept[0].getFileName() + ".", target);
+                    recent = list;
+                }
+                emit();
+            } finally {
+                done.complete(null);
+            }
+        }, env.ui());
+        return done;
     }
 
     // The recent list: main's recent.json in userData.
@@ -1328,11 +1849,14 @@ public final class AppState {
         JSON.writeValue(recentFile().toFile(), list);
     }
 
-    private void remember(RecentProject entry) throws IOException {
+    /** Puts `entry` first in recent.json; returns the list as written. */
+    private List<RecentProject> remember(RecentProject entry) throws IOException {
         List<RecentProject> list = new ArrayList<>();
         list.add(entry);
         for (RecentProject r : readRecent()) if (!r.path().equals(entry.path())) list.add(r);
-        writeRecent(list.subList(0, Math.min(RECENT_MAX, list.size())));
+        List<RecentProject> kept = List.copyOf(list.subList(0, Math.min(RECENT_MAX, list.size())));
+        writeRecent(kept);
+        return kept;
     }
 
     public void loadRecent() {
@@ -1360,18 +1884,21 @@ public final class AppState {
     private interface Writer { byte[] bytes(BuiltModel m, Types.LayerPlan plan, String title); }
 
     private CompletableFuture<Void> exportModel(String ext, Writer writer, java.util.function.Function<BuiltModel, String> done) {
-        if (result == null || exporting) return CompletableFuture.completedFuture(null);
-        exporting = true;
+        if (result == null || exporting || exportQueued) return CompletableFuture.completedFuture(null);
+        // The path first, so the dialog opens at once and a cancel builds nothing (#234).
+        Path target = env.dialogs().saveExport(projectName + "." + ext, ext);
+        if (target == null) return CompletableFuture.completedFuture(null);
+        exportQueued = true;
         status = null;
         emit();
-        // Never a stale model: build it first if it is out of date.
-        return renderModel().thenCompose(v -> {
+        // Never a stale model: build it first if it is out of date ("Rendering…"), then write it ("Saving…").
+        return renderModel().thenComposeAsync(v -> {
             if (model == null || modelStale) throw new IllegalStateException("The model couldn't be built, so nothing was exported.");
             BuiltModel m = model;
             Types.LayerPlan plan = lastImage == null ? null : lastImage.plan;
             String title = projectName;
-            Path target = env.dialogs().saveExport(projectName + "." + ext, ext);
-            if (target == null) return CompletableFuture.<Path>completedFuture(null);
+            exporting = true;
+            emit();
             return CompletableFuture.supplyAsync(() -> {
                 try {
                     Files.write(target, writer.bytes(m, plan, title));
@@ -1380,10 +1907,11 @@ public final class AppState {
                     throw new CompletionException(e);
                 }
             }, env.worker());
-        }).handleAsync((saved, err) -> {
+        }, env.ui()).handleAsync((saved, err) -> {
             exporting = false;
+            exportQueued = false;
             if (err != null) fail(err);
-            else status = saved != null ? new Status("success", done.apply(model), saved) : null;
+            else status = new Status("success", done.apply(model), saved);
             emit();
             return null;
         }, env.ui());

@@ -85,12 +85,30 @@ final class Rig {
 
     /** "Files" are 4 bytes of size and then RGBA. */
     static final Decoder DECODER = (bytes, name) -> {
+        if (bytes.length > 8 && bytes[1] == 'P' && bytes[2] == 'N' && bytes[3] == 'G') return png(bytes, name); // an edit saved by Png
         int w = ((bytes[0] & 255) << 8) | (bytes[1] & 255), h = ((bytes[2] & 255) << 8) | (bytes[3] & 255);
         if (bytes.length != 4 + w * h * 4) throw new IllegalArgumentException("Couldn't read " + name + ".");
         byte[] data = new byte[w * h * 4];
         System.arraycopy(bytes, 4, data, 0, data.length);
         return new RawImage(w, h, data);
     };
+
+    static RawImage png(byte[] bytes, String name) {
+        try {
+            java.awt.image.BufferedImage img = javax.imageio.ImageIO.read(new java.io.ByteArrayInputStream(bytes));
+            int w = img.getWidth(), h = img.getHeight();
+            byte[] data = new byte[w * h * 4];
+            int[] px = new int[4];
+            for (int y = 0; y < h; y++)
+                for (int x = 0; x < w; x++) {
+                    img.getRaster().getPixel(x, y, px);
+                    for (int c = 0; c < 4; c++) data[(y * w + x) * 4 + c] = (byte) px[c];
+                }
+            return new RawImage(w, h, data);
+        } catch (java.io.IOException | RuntimeException e) {
+            throw new IllegalArgumentException("Couldn't read " + name + ".");
+        }
+    }
 
     /** A 32x32 file of four flat quadrants, top-left, top-right, bottom-left, bottom-right. */
     static byte[] quadrants(int... rgb) {
@@ -134,6 +152,15 @@ final class Rig {
             helper.drain();
         } while (clock.pending() || !worker.tasks.isEmpty() || !helper.tasks.isEmpty());
     }
+
+    /** Runs the helper's queued file work (#231), then waits for `f`, which completes once that work landed. */
+    <T> T await(java.util.concurrent.CompletableFuture<T> f) {
+        helper.drain();
+        return f.join();
+    }
+
+    /** Saves and lets the helper write the file. */
+    void save() { await(app.saveProject()); }
 
     /** Past the undo burst, so the next edit is a step of its own. */
     void pause() { clock.advance(AppState.UNDO_BURST_MS + 100); }

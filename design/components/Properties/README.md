@@ -5,9 +5,9 @@ The bottom of the Image + Properties column (#150, #154): the selected layer's s
 - **Body** (12px padding, 12px gaps, scrolls):
   - **Placement grid** (label column 72px, `ink-muted` labels): Placement (Merge onto front, Back face, Not placed; Back face hidden in SVG mode), Opacity (`Slider` with its `value`), Mirror while on the back face.
   - **Transform** (two columns): X and Y in mm, Scale in %, Rotation in ° (`NumberField`), and Reset placement. For A only while a `Shape` is set.
-  - **Clean-up**, collapsible, closed by default; its summary names the current values ("Clean-up · Detail 50% · Edge 50%"): Local contrast, Noise reduction (with its Method), Sharpen, Flatten shading, Edge smoothing, Straighten outlines, Detail, Minimum line width.
-  - **Transparent colors** (`line` rule above): the image's own colors as 22px chips. A cleared one is `aria-pressed` with a 2px `ink` border and the label "Bring back #101E30"; the others read "Make #33506C transparent". Then **Background only**. While the layer is not placed, a note in their place says why there are none.
-- A's Properties hold its clean-up and transparent colors, and its transform only with a `Shape`.
+  - Last, a `meta` line: "Clean-up, effects and transparent colors are in Edit pixels."
+- A's Properties hold its transform only with a `Shape`; without one, the `meta` line alone, after "Image A holds the outline, so it stays in place."
+- The image's clean-up sliders and transparent colors moved to the image editor (#76 E8, `ToolStrip`): Local contrast, Noise reduction, Sharpen, Flatten shading and Make a color transparent are its Effects, Edge smoothing, Straighten outlines, Detail and Minimum line width its Clean-up.
 
 ## Rules
 - Every change is live and one undo step (a slider drag is one burst).

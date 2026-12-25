@@ -31,7 +31,6 @@ import java.util.Set;
 import java.util.function.Function;
 
 import static com.portablecreator.stratumchroma.app.Shell.checker;
-import static com.portablecreator.stratumchroma.app.Shell.disabled;
 import static com.portablecreator.stratumchroma.app.Shell.header;
 
 /**
@@ -47,9 +46,13 @@ final class ImageColumn extends VBox {
     private final Label size = new Label(), where = new Label();
     private final FlowPane colors = new FlowPane(3, 3);
     private Object shownFor;
+    private List<Object> builtFor; // what the chip and the colors were built from
     /** The pixels the pane shows, for a pick. */
     private byte[] shownRgba;
     private int shownW, shownH;
+    private final VBox body;
+    private final Button edit = new Button("Edit pixels", Icons.of(Icons.EDIT));
+    private final Tooltip editTip = Controls.tip(null);
 
     ImageColumn(AppState st, Function<ImageSlot, Image> thumb) {
         this.st = st;
@@ -78,29 +81,51 @@ final class ImageColumn extends VBox {
         info.addRow(0, caption("Size"), size);
         info.addRow(1, caption("Placed"), where);
         info.addRow(2, caption("Colors"), colors);
-        Button edit = disabled(new Button("Edit pixels", Icons.of(Icons.EDIT)));
-        edit.setTooltip(new Tooltip("The image editor comes with #57."));
+        edit.setOnAction(e -> st.beginEdit(st.selectedSide()));
         edit.setMaxWidth(Double.MAX_VALUE);
-        VBox body = new VBox(12, seg, pane, info, edit);
+        // a disabled button gets no hover, so the reason sits on a wrapper the button then lets the mouse through to
+        edit.mouseTransparentProperty().bind(edit.disabledProperty());
+        StackPane editBox = Tour.target(new StackPane(edit), "edit-pixels");
+        Tooltip.install(editBox, editTip);
+        body = new VBox(12, seg, pane, info, editBox);
         body.setPadding(new Insets(12));
         chip.setAlignment(Pos.CENTER_LEFT);
         getChildren().addAll(header("Image", chip), body);
+    }
+
+    /** While the editor is open only the header stays: the canvas and tools panel follow it (#76). */
+    void setEditing(boolean on) {
+        body.setVisible(!on);
+        body.setManaged(!on);
     }
 
     void refresh() {
         ImageResult r = st.result();
         String key = st.selectedSide();
         ImageSlot slot = st.images().a() == null ? null : AppState.slotOf(st.images(), st.settings(), key);
-        chip.getChildren().clear();
-        chip.getStyleClass().setAll("chip", key.equals("a") ? "chip-a" : "chip-b");
+        AddedImage e = key.equals("a") ? null : Types.layerOf(st.settings(), key);
+        // The chip and the colors are rebuilt only when what they read changed (#228).
+        List<Object> reads = java.util.Arrays.asList(r, key, slot, e);
+        boolean rebuild = !reads.equals(builtFor);
+        builtFor = reads;
+        if (rebuild) {
+            chip.getChildren().clear();
+            chip.getStyleClass().setAll("chip", key.equals("a") ? "chip-a" : "chip-b");
+        }
         chip.setVisible(slot != null);
+        // The editor's paint colors are the palette, so it waits for the first run's result.
+        edit.setDisable(slot == null || r == null);
+        editTip.setText(slot == null ? "Add an image to edit its pixels."
+                : r == null ? "Wait for the image to finish loading." : "Paint, erase and pick colors on this image.");
         if (slot == null) { view.setImage(null); size.setText(""); where.setText(""); colors.getChildren().clear(); shownFor = null; return; }
-        String letter = AppState.letterOf(st.settings(), key);
-        Label badge = new Label(letter);
-        badge.getStyleClass().addAll("badge", key.equals("a") ? "badge-a" : letter.equals("B") ? "badge-b" : "badge-n");
-        Label name = new Label(slot.name());
-        name.setMaxWidth(150);
-        chip.getChildren().addAll(badge, name);
+        if (rebuild) {
+            String letter = AppState.letterOf(st.settings(), key);
+            Label badge = new Label(letter);
+            badge.getStyleClass().addAll("badge", key.equals("a") ? "badge-a" : letter.equals("B") ? "badge-b" : "badge-n");
+            Label name = new Label(slot.name());
+            name.setMaxWidth(150);
+            chip.getChildren().addAll(badge, name);
+        }
 
         // As placed: its transparent colors cleared, fitted as it sits on its face.
         Object want = slot.raw();
@@ -119,10 +144,10 @@ final class ImageColumn extends VBox {
         }
         view.setCursor(st.picking() != null ? javafx.scene.Cursor.CROSSHAIR : null);
         size.setText(slot.width() + " × " + slot.height() + " px");
-        AddedImage e = key.equals("a") ? null : Types.layerOf(st.settings(), key);
         where.setText(e == null ? "Base · outline and size" : Workbench.placementText(e));
 
         // The colors it shows (#74): A's where no merged layer covers it, a layer's where it is opaque.
+        if (!rebuild) return;
         colors.getChildren().clear();
         if (r == null) return;
         LayerInfo info = e == null || r.layers == null ? null : r.layers.get(e.id());
@@ -136,7 +161,7 @@ final class ImageColumn extends VBox {
             c.setStyle("-fx-background-color: " + p.hex() + ";");
             c.setMinSize(14, 14);
             c.setMaxSize(14, 14);
-            Tooltip.install(c, new Tooltip(p.hex().toUpperCase() + " · T" + p.slot()));
+            Tooltip.install(c, Controls.tip(p.hex().toUpperCase() + " · T" + p.slot()));
             colors.getChildren().add(c);
         }
         if (colors.getChildren().isEmpty()) colors.getChildren().add(caption(e != null && e.placement().equals("none") ? "Not placed" : "None"));

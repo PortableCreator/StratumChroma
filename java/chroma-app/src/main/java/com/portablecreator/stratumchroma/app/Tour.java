@@ -40,13 +40,14 @@ final class Tour {
 
     static final List<Step> STEPS = List.of(
             new Step("add-image", "Add an image", "Click Add image, or drop a PNG, JPG or WebP anywhere on the window; pick several at once. A is the base, and B, C and the rest are layers over it."),
-            new Step("layers", "Layers", "Front first, with A locked at the bottom. The eye places or hides a layer, the grip reorders it, and the bar below brings it to the front, makes it primary or removes it."),
-            new Step("face", "The face", "The whole face as it will print. Drag the selected layer's box to move it, a corner to scale it and the top handle to rotate it; it snaps to the center and edges (hold Alt to place freely)."),
+            new Step("layers", "Layers", "Front first, with A locked at the bottom. The eye places or hides a layer, the grip reorders it, and the bar below brings it to the front or sends it back, makes it primary or removes it."),
+            new Step("face", "The face", "The whole face as it will print. Drag an added layer's box (or A's, on a Shape) to move it, a corner to scale it and the top handle to rotate it; it snaps to the center and edges (hold Alt to place freely)."),
             new Step("max-colors", "Colors", "Max colors is the most filaments the print uses. It is set from the image when you load it: the sample has 11 colors, so it starts at 11. Merge similar joins near shades, so noise does not take a filament."),
-            new Step("palette", "The palette", "One row per color and filament. × removes a color, the struck square makes it transparent, and the eyedropper copies an exact color from the image; colors set to the same hex become one."),
-            new Step("props", "Properties", "The selected layer's placement, transform, clean-up and Transparent colors. Background only clears a transparent color only where it reaches the image's edge, so pick a transparent color first."),
-            new Step("export", "Make it", "Choose SVG or 3D model, then Generate SVG or Render model; Save is on the output below."),
-            new Step("history", "Undo and projects", "Undo and Redo are here (Ctrl+Z, Ctrl+Y). Save project (Ctrl+S) keeps every image and setting in one .scproj file; recent projects are in the Projects rail."));
+            new Step("palette", "The palette", "One row per color and filament. Point at a row for its × (removes the color) and eyedropper (copies an exact color from the image); colors set to the same hex become one."),
+            new Step("props", "Properties", "Where an added layer goes (merged onto the front, the back face or not placed), its opacity or mirror, and its position, size and rotation. A holds the outline and stays put unless a Shape is set."),
+            new Step("edit-pixels", "Edit pixels", "Opens the selected image in the image editor: paint, fill, select and move its pixels, apply effects and set its clean-up. Done keeps it all as one step you can undo."),
+            new Step("export", "Make it", "Choose SVG or 3D model, then Generate SVG or Render model (or tick Auto-render); Save is on the output below."),
+            new Step("history", "Undo and projects", "Undo and Redo are here (Ctrl+Z, Ctrl+Y). Save project (Ctrl+S) keeps every image and setting in one .scproj file; recent projects are in the Projects rail, and the gear brings this tour back."));
 
     /** Marks a node as a tour step's target. */
     static <T extends Node> T target(T node, String key) {
@@ -67,6 +68,10 @@ final class Tour {
     private final javafx.event.EventHandler<KeyEvent> keys = this::key;
     private int at = -1;
     private Node before;
+    /** The cut-out as last drawn, and where a step change glides it from (#235): `glide` runs 0 to 1 over `motion-move`. */
+    private double[] drawn, from;
+    final javafx.beans.property.DoubleProperty glide = new javafx.beans.property.SimpleDoubleProperty(1);
+    private final javafx.animation.Timeline glider = new javafx.animation.Timeline();
 
     Tour(AppState st, Overlay overlay, FxPlatform prefs) {
         this.st = st;
@@ -103,6 +108,10 @@ final class Tour {
 
     boolean running() { return at >= 0; }
 
+    /** the callout's title and count, for --regress */
+    String shownTitle() { return title.getText(); }
+    String shownCount() { return count.getText(); }
+
     /** First launch only: once finished or skipped, it waits for Take the tour. */
     void startIfNew() {
         if (prefs.get(SEEN) == null) start();
@@ -114,6 +123,9 @@ final class Tour {
         overlay.tourLayer.getChildren().setAll(dim, ring, card);
         overlay.getScene().addEventFilter(KeyEvent.KEY_PRESSED, keys);
         at = -1;
+        drawn = null;
+        glider.stop();
+        glide.set(1);
         go(+1);
         frame.start();
     }
@@ -142,6 +154,11 @@ final class Tour {
         if (i >= STEPS.size()) { end(); return; }
         if (i < 0) return;
         at = i;
+        if (drawn != null) {
+            from = drawn;
+            glide.set(0);
+            Motion.tween(overlay, glider, Tokens.MOTION_MOVE, new javafx.animation.KeyValue(glide, 1.0));
+        }
         Step s = STEPS.get(at);
         title.setText(s.title);
         body.setText(s.body);
@@ -181,13 +198,20 @@ final class Tour {
         Bounds b = overlay.sceneToLocal(target.localToScene(target.getBoundsInLocal()));
         double w = overlay.getWidth(), h = overlay.getHeight();
         double x = b.getMinX() - PAD, y = b.getMinY() - PAD, sw = b.getWidth() + 2 * PAD, sh = b.getHeight() + 2 * PAD;
+        double[] to = {x, y, sw, sh}, r = to;
+        if (glide.get() < 1 && from != null) {
+            r = new double[4];
+            for (int i = 0; i < 4; i++) r[i] = from[i] + (to[i] - from[i]) * glide.get();
+        }
+        drawn = r;
         dim.getElements().setAll(
                 new javafx.scene.shape.MoveTo(0, 0), new javafx.scene.shape.LineTo(w, 0), new javafx.scene.shape.LineTo(w, h), new javafx.scene.shape.LineTo(0, h), new javafx.scene.shape.ClosePath(),
-                new javafx.scene.shape.MoveTo(x, y), new javafx.scene.shape.LineTo(x + sw, y), new javafx.scene.shape.LineTo(x + sw, y + sh), new javafx.scene.shape.LineTo(x, y + sh), new javafx.scene.shape.ClosePath());
-        ring.setX(x);
-        ring.setY(y);
-        ring.setWidth(sw);
-        ring.setHeight(sh);
+                new javafx.scene.shape.MoveTo(r[0], r[1]), new javafx.scene.shape.LineTo(r[0] + r[2], r[1]), new javafx.scene.shape.LineTo(r[0] + r[2], r[1] + r[3]), new javafx.scene.shape.LineTo(r[0], r[1] + r[3]), new javafx.scene.shape.ClosePath());
+        ring.setX(r[0]);
+        ring.setY(r[1]);
+        ring.setWidth(r[2]);
+        ring.setHeight(r[3]);
+        // the callout goes straight to the new step's place; only the cut-out glides
         // Below the target, else above, else beside it; always inside the window.
         card.applyCss();
         card.autosize();

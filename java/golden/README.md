@@ -1,13 +1,16 @@
 # Golden fixtures (#162)
 
-What the Java port must reproduce: every call `scripts/verify.ts` makes into `src/core` (and
-`electron/zip`), recorded with its arguments, its result and any argument it changed in place.
+What the Java port must reproduce: every call Electron 0.4.0's `scripts/verify.ts` made into its
+`src/core` (and `electron/zip`), recorded with its arguments, its result and any argument it changed in place.
 
-- **Record:** `npm run golden` (`scripts/golden.mjs` bundles verify with each core import wrapped by
-  `scripts/golden-rec.ts`; verify must still pass). Re-record whenever `src/core` changes, in the same PR.
-- **Replay:** `cd java && ./gradlew :chroma-core:test` (`GoldenTest`: one test per recorded call,
-  red as "not ported yet" until `Ports.PORTS` has the function; `-Pgolden.allowRed` reports without
-  failing the build).
+- **Frozen:** recorded at bb4b36a from tag v0.4.0's `src/core` (`npm run golden`: `scripts/golden.mjs`
+  bundled verify with each core import wrapped by `scripts/golden-rec.ts`). The Electron build is retired, so
+  the Java port is the reference now; recording from TypeScript again means checking out v0.4.0.
+- **Re-baseline:** a deliberate change in `chroma-core` re-records the fixtures it moves, in the same PR:
+  `./gradlew :chroma-core:test -Pgolden.rerecord=module.fn,...` writes the named ones from the Java port
+  (the calls' inputs stay as recorded). Name only the functions whose behaviour changed on purpose.
+- **Replay:** `cd java && ./gradlew :chroma-core:test` (`GoldenTest`: one test per recorded call;
+  `-Pgolden.allowRed` reports without failing the build).
 - **Format:** `fixtures/<module>.<function>.json.gz`, `{ fn, calls: [{ args, result, threw?, changed? }] }`.
   Typed arrays are `{ $t, b64 }` (bytes little-endian); `{ $n }` is undefined, NaN or an infinity;
   `{ $map }`, `{ $set }`, `{ $date }`, `{ $fn }` (a function, by name); `$class` names a class
@@ -21,6 +24,5 @@ What the Java port must reproduce: every call `scripts/verify.ts` makes into `sr
   OpenCV.js does (`OPENCV_JAVA_DIR`, see `chroma-core/build.gradle.kts`). Loosen a tolerance only with a measured
   reason.
 
-Only verify's own synthetic images are recorded. The real test images (ChessKids.png, Icon.jpg,
-WithPawn.jpg, ...) are not in the repo yet: recording them needs a decision on committing them and a
-decoder in the recording run.
+Only verify's own synthetic images are recorded; the real test images are checked by the packaged app's
+`--regress`.

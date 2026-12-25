@@ -58,7 +58,7 @@ public final class Compare {
             TreeSet<String> ek = new TreeSet<>(), ak = new TreeSet<>();
             expected.fieldNames().forEachRemaining(ek::add);
             actual.fieldNames().forEachRemaining(ak::add);
-            ak.removeAll(VOLATILE); // left out of the recording (scripts/golden-rec.ts)
+            ak.removeAll(VOLATILE); // left out of the recording (scripts/golden-rec.ts, tag v0.4.0)
             // A key set to undefined there is an absent or null field here.
             for (String k : java.util.List.copyOf(ek))
                 if (Codec.isUndefined(expected.get(k)) && (!ak.contains(k) || actual.get(k).isNull())) { ek.remove(k); ak.remove(k); }

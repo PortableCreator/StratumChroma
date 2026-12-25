@@ -29,7 +29,7 @@ import static com.portablecreator.stratumchroma.app.Shell.iconButton;
 
 /**
  * Column 1 (design/components/ProjectList): projects and nothing else. Collapsed (the default) a 48px
- * rail of icon buttons; open, New project, Open project and the recent list. Always the rail under
+ * rail of icon buttons; open, New project, Open project, Save project and the recent list. Always the rail under
  * 1280px, whatever the toggle says.
  */
 final class ProjectRail extends StackPane {
@@ -39,17 +39,22 @@ final class ProjectRail extends StackPane {
     private final AppState st;
     private final VBox rail, list = new VBox(), recent = new VBox();
     private final Map<String, Image> thumbs = new HashMap<>();
+    private final Button save;
+    /** The list's Save project row, kept across refreshes: it leaves the same project open, so focus must stay on it. */
+    private Node saveRow;
     private boolean narrow;
 
     ProjectRail(AppState st) {
         this.st = st;
         Button expand = iconButton(Icons.EXPAND, "Expand projects"), newP = iconButton(Icons.NEW, "New project"),
-                open = iconButton(Icons.OPEN, "Open project…"), save = iconButton(Icons.SAVE, "Save project (Ctrl+S)");
+                open = iconButton(Icons.OPEN, "Open project…");
+        save = iconButton(Icons.SAVE, "Save project (Ctrl+S)");
         expand.setOnAction(e -> st.toggleLibrary());
         newP.setOnAction(e -> st.newProject());
         open.setOnAction(e -> st.openProject());
         save.setOnAction(e -> st.saveProject());
         rail = new VBox(8, expand, newP, open, save);
+        saveRow = row("Save project", "Ctrl+S", null, false, null, st::saveProject);
         rail.getStyleClass().add("rail");
         rail.setAlignment(Pos.TOP_CENTER);
         rail.setPadding(new Insets(8, 0, 0, 0));
@@ -70,7 +75,8 @@ final class ProjectRail extends StackPane {
     }
 
     void refresh() {
-        boolean open = st.libraryOpen() && !narrow;
+        boolean open = st.libraryOpen() && !narrow, nothing = st.images().a() == null;
+        save.setDisable(nothing);
         rail.setVisible(!open);
         list.setVisible(open);
         double w = open ? Tokens.COL_LIBRARY : Tokens.COL_RAIL;
@@ -80,8 +86,12 @@ final class ProjectRail extends StackPane {
         if (!open) return;
         Path at = st.projectPath();
         // While the open project has never been saved, it is the New project row.
-        list.getChildren().set(1, new VBox(row("New project", "Start an empty one", null, at == null, null, st::newProject),
-                row("Open project…", "A .scproj file", null, false, null, st::openProject)));
+        // New and Open are redrawn; Save stays the same node, so it keeps the focus.
+        VBox top = (VBox) list.getChildren().get(1);
+        if (top.getChildren().isEmpty()) top.getChildren().addAll(new VBox(), new VBox(), saveRow);
+        top.getChildren().set(0, row("New project", "Start an empty one", null, at == null, null, st::newProject));
+        top.getChildren().set(1, row("Open project…", "A .scproj file", null, false, null, st::openProject));
+        saveRow.setDisable(nothing);
         recent.getChildren().clear();
         if (st.recent().isEmpty()) {
             Label none = new Label("No saved projects yet.");
@@ -114,7 +124,7 @@ final class ProjectRail extends StackPane {
         row.setPadding(new Insets(0, 12, 0, 12));
         row.setMinHeight(44);
         row.setFocusTraversable(true);
-        if (title != null) Tooltip.install(row, new Tooltip(title));
+        if (title != null) Tooltip.install(row, Controls.tip(title));
         row.setOnMouseClicked(e -> go.run());
         row.setOnKeyPressed(e -> { if (e.getCode() == KeyCode.ENTER || e.getCode() == KeyCode.SPACE) { go.run(); e.consume(); } });
         return row;

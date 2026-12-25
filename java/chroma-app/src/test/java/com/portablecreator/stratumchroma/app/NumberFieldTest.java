@@ -21,10 +21,7 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
 class NumberFieldTest {
     @Test
     void anUntypedFieldCommitsNothingOnBlur() throws Exception {
-        try { Platform.startup(() -> {}); } catch (IllegalStateException alreadyRunning) {
-        } catch (RuntimeException noDisplay) { // a Linux build without X: nothing to show a window on
-            assumeTrue(false, "JavaFX can't start here: " + noDisplay.getMessage());
-        }
+        FxStart.orSkip();
         CompletableFuture<List<Object>> out = new CompletableFuture<>();
         Platform.runLater(() -> {
             List<Object> r = new ArrayList<>();

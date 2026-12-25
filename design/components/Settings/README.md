@@ -1,4 +1,4 @@
-App settings and help (#123), from the title bar's **Settings** button (a ghost icon `Button`, a gear), which replaced the question-mark Take the tour button. App-wide and remembered between launches (localStorage), never per project.
+App settings and help (#123), from the title bar's **Settings** button (a ghost icon `Button`, a gear), which replaced the question-mark Take the tour button. App-wide and remembered between launches (the app preferences), never per project.
 
 ## Parts
 - `sp-flyout` (`role="dialog"`, `aria-label="Settings"`): 320px, under the button and right-aligned to it, `bg-200`, 1px `line-strong`, `radius-lg`, `shadow-flyout`, `space-4` padding; above the columns, below a `Dialog`.

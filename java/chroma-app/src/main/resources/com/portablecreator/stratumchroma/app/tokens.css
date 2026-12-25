@@ -1,4 +1,4 @@
-/* Generated from design/tokens.json by scripts/tokens-javafx.mjs (npm run tokens:javafx). Do not edit. */
+/* Generated from design/tokens.json by java/tools (./gradlew :tools:tokens). Do not edit. */
 
 .root {
     -bg-000: #121316;
@@ -56,3 +56,7 @@
 .t-caption { -fx-font-size: 11px; -fx-font-weight: 400; }
 .t-value { -fx-font-size: 12px; -fx-font-weight: 400; -fx-font-family: "Cascadia Mono"; }
 .t-hex { -fx-font-size: 11px; -fx-font-weight: 400; -fx-font-family: "Cascadia Mono"; }
+
+@media (prefers-reduced-motion: no-preference) {
+    .button, .toggle-button, .icon-button, .tool-button, .history-step, .layer-row, .swatch-row { transition: -fx-background-color 120ms ease-out; }
+}

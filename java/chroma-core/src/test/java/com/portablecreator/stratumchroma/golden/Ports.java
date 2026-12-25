@@ -34,7 +34,7 @@ import static com.portablecreator.stratumchroma.golden.Codec.write;
 
 /**
  * The Java side of each recorded function: decodes the fixture's arguments, calls the port in
- * chroma-core and encodes what it returns the way scripts/golden-rec.ts does (Codec). One entry per
+ * chroma-core and encodes what it returns the way scripts/golden-rec.ts, tag v0.4.0 does (Codec). One entry per
  * ported function; GoldenTest fails a recorded function with no entry as "not ported yet".
  */
 public final class Ports {

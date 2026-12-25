@@ -15,6 +15,7 @@ The top of the Layers + Model settings column (#150, #154): every image in the p
 - Selected: `side-b-soft` fill and a 2px inset bar on the left in the layer's side color (`side-a` for A). Hover: `bg-300`.
 - Keyboard: the list is a listbox; Up / Down select, Alt+Up / Alt+Down move the selected layer a step (#79), Delete asks to remove.
 - A move is one undo step and changes no color or cluster id.
+- While the image editor is open (#76): the edited image stays selected, and a click on another row, or Up / Down, edits that image instead (#256). With nothing changed since the editor opened it switches at once; else the themed dialog asks "Keep your edits to A before editing B?" with Cancel, Discard edits and Keep edits (Keep is Done; Discard takes the image back to how it opened; Cancel stays). The grip, the eye, Add image, Alt+Up / Alt+Down, Delete and the action bar are disabled.
 
 ## Consumer provides
-the layers in order (id, letter, name, thumbnail, placement text, placed), the selected key, and the callbacks: select, move(id, toIndex), toggle placed, add, make primary, remove.
+the layers in order (id, letter, name, thumbnail, placement text, placed), the selected key, and the callbacks: select, switch the editor to another image (#256), move(id, toIndex), toggle placed, add, make primary, remove.

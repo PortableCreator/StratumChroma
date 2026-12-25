@@ -24,7 +24,6 @@ import javafx.scene.control.ChoiceBox;
 import javafx.scene.control.Label;
 import javafx.scene.control.ToggleButton;
 import javafx.scene.control.ToggleGroup;
-import javafx.scene.control.Tooltip;
 import javafx.scene.layout.FlowPane;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
@@ -33,19 +32,17 @@ import javafx.scene.layout.VBox;
 import javafx.util.StringConverter;
 
 import java.util.HashMap;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 
 import static com.portablecreator.stratumchroma.app.Controls.unit;
 import static com.portablecreator.stratumchroma.app.Shell.grow;
 
 /**
  * Model settings (design/README.md, column 2's lower part): Max colors and Merge similar, the palette,
- * Depth, Shape, Size, Mesh grid; Save project pinned at the bottom (what an action did shows in the Model preview). The order is fixed
+ * Depth, Shape, Size, Mesh grid (Save project is in the Projects rail, #150). The order is fixed
  * by the design system. Built once per base image and mode, so a drag is never rebuilt; the values
- * follow the state, and the parts that come and go (palette, depth rows, chips) are redrawn each change.
+ * follow the state, and the parts that come and go (palette, depth rows, chips) are redrawn when what they read changes (#228).
  */
 final class ModelSettings extends VBox {
     private static final Map<String, String> SHAPES = new java.util.LinkedHashMap<>();
@@ -64,9 +61,9 @@ final class ModelSettings extends VBox {
     private final SwatchList swatches;
     private final HBox restore = new HBox(8);
     private final Label removed = new Label();
+    private List<Object> depthFor; // what depthRows was built from (#228)
     private final VBox depthRows = new VBox(), shapeBody = new VBox(10), backColors = new VBox(6);
     private final FlowPane baseChips = new FlowPane(4, 4), backChips = new FlowPane(4, 4);
-    private final VBox pinned = new VBox(8);
     private final java.util.List<Runnable> follow = new java.util.ArrayList<>();
     private String builtFor;
     private Integer dragBand;
@@ -78,15 +75,7 @@ final class ModelSettings extends VBox {
         body.getStyleClass().add("model-settings-body");
         var scroll = Shell.scroller(body);
         VBox.setVgrow(scroll, Priority.ALWAYS);
-        Button save = new Button("Save project");
-        save.setMaxWidth(Double.MAX_VALUE);
-        save.setTooltip(new Tooltip("Save project (Ctrl+S)"));
-        save.setOnAction(e -> st.saveProject());
-        follow.add(() -> save.setDisable(st.images().a() == null));
-        pinned.getChildren().addAll(save);
-        pinned.setPadding(new Insets(12, 16, 16, 16));
-        pinned.getStyleClass().add("border-top-rule");
-        getChildren().addAll(Shell.header("Model settings"), scroll, pinned);
+        getChildren().addAll(Shell.header("Model settings"), scroll);
     }
 
     private Settings s() { return st.settings(); }
@@ -97,7 +86,7 @@ final class ModelSettings extends VBox {
         if (!structure.equals(builtFor)) { build(); builtFor = structure; }
         for (Runnable f : follow) f.run();
         swatches.refresh();
-        int count = s().removedColors().size() + clearKeys().size();
+        int count = s().removedColors().size();
         removed.setText(count + " color" + (count == 1 ? "" : "s") + " removed");
         restore.setVisible(count > 0);
         restore.setManaged(count > 0);
@@ -106,15 +95,9 @@ final class ModelSettings extends VBox {
         chips(backChips, false);
     }
 
-    private Set<String> clearKeys() {
-        Set<String> keys = new LinkedHashSet<>(s().transparent());
-        for (AddedImage e : s().added()) keys.addAll(e.cleanup().transparent());
-        return keys;
-    }
-
     private void build() {
         body.getChildren().clear();
-        follow.removeIf(r -> r != follow.get(0));
+        follow.clear();
         if (st.images().a() == null) { body.getChildren().add(Shell.label("Add an image to set up the model: its colors, shape and size.")); return; }
         boolean svg = s().mode().equals("svg");
 
@@ -203,8 +186,11 @@ final class ModelSettings extends VBox {
 
     /** The bands bottom to top, with a stack showing each one's share; drag a row to reorder. */
     private void depthRows() {
-        depthRows.getChildren().clear();
         ImageResult r = st.result();
+        List<Object> key = java.util.Arrays.asList(r, s().depth(), st.depthBlocked());
+        if (key.equals(depthFor)) return;
+        depthFor = key;
+        depthRows.getChildren().clear();
         if (!s().depth().enabled() || r == null || r.plan == null) return;
         Map<Integer, PaletteEntry> byIndex = new HashMap<>();
         for (PaletteEntry p : r.palette) byIndex.put(p.index(), p);
@@ -237,7 +223,7 @@ final class ModelSettings extends VBox {
             // The unit is in the tooltip, so the row fits the column at 1920 px without cutting the values short.
             Label mm = new Label(Js.toFixed(b.startMm(), 2));
             mm.getStyleClass().add("t-value");
-            mm.setTooltip(new Tooltip("Starts at " + Js.toFixed(b.startMm(), 2) + " mm"));
+            mm.setTooltip(Controls.tip("Starts at " + Js.toFixed(b.startMm(), 2) + " mm"));
             for (Label l : List.of(h, start, mm)) l.setMinWidth(Region.USE_PREF_SIZE);
             Button less = new Button("−"), more = new Button("+");
             for (Button x : List.of(less, more)) x.getStyleClass().addAll("icon-button", "step");
@@ -311,13 +297,27 @@ final class ModelSettings extends VBox {
         kind.setOnAction(e -> { if (!kind.getValue().equals(s().shape().kind())) setShape("kind", kind.getValue()); });
         kind.setAccessibleText("Outline shape");
         VBox g = new VBox(10, colhead("Shape"), kind);
-        if (s().shape().kind().equals("image")) return g;
+        if (s().shape().kind().equals("image")) {
+            // Names the base the outline comes from (design/README.md, Shape).
+            if (st.images().a() != null) {
+                Label badge = new Label("A");
+                badge.getStyleClass().addAll("badge", "badge-a");
+                Label meta = new Label(st.images().a().name() + ", the base layer");
+                meta.getStyleClass().addAll("t-caption", "muted");
+                meta.setTextOverrun(javafx.scene.control.OverrunStyle.ELLIPSIS);
+                meta.setMinWidth(0);
+                HBox base = new HBox(6, badge, meta);
+                base.setAlignment(Pos.CENTER_LEFT);
+                g.getChildren().add(base);
+            }
+            return g;
+        }
 
         // Fit image A: Custom while A has been moved; Cover or Contain reset it (#59).
         ToggleButton cover = new ToggleButton("Cover"), contain = new ToggleButton("Contain"), custom = new ToggleButton("Custom");
-        cover.setTooltip(new Tooltip("Crop to fill the shape, centred"));
-        contain.setTooltip(new Tooltip("Fit inside, centred; the base shows round it"));
-        custom.setTooltip(new Tooltip("Moved, scaled or rotated by you: drag image A or use its placement fields"));
+        cover.setTooltip(Controls.tip("Crop to fill the shape, centred"));
+        contain.setTooltip(Controls.tip("Fit inside, centred; the base shows round it"));
+        custom.setTooltip(Controls.tip("Moved, scaled or rotated by you: drag image A or use its placement fields"));
         ToggleGroup fg = new ToggleGroup();
         for (ToggleButton t : List.of(cover, contain, custom)) t.setToggleGroup(fg);
         cover.setOnAction(e -> st.patchSettings("shape", Records.with(s().shape(), Map.of("fit", "cover", "transform", Types.IDENTITY_TRANSFORM))));
@@ -384,8 +384,11 @@ final class ModelSettings extends VBox {
 
     /** One chip per image color (base or back face); the pressed one is the current choice. */
     private void chips(FlowPane pane, boolean base) {
-        pane.getChildren().clear();
         ImageResult r = st.result();
+        List<Object> key = java.util.Arrays.asList(r, s().shape(), s().backing());
+        if (key.equals(pane.getUserData())) return;
+        pane.setUserData(key);
+        pane.getChildren().clear();
         if (r == null) return;
         List<PaletteEntry> order = new java.util.ArrayList<>(r.palette);
         order.sort(java.util.Comparator.comparingInt(PaletteEntry::index));
@@ -399,7 +402,7 @@ final class ModelSettings extends VBox {
             chip.setMinSize(22, 22);
             chip.setMaxSize(22, 22);
             String label = (base ? "Base in " : "Back face in ") + p.hex().toUpperCase();
-            chip.setTooltip(new Tooltip(label));
+            chip.setTooltip(Controls.tip(label));
             chip.setAccessibleText(label);
             chip.setOnAction(e -> {
                 if (base) setShape("baseHex", p.hex());
@@ -429,7 +432,7 @@ final class ModelSettings extends VBox {
             w.set(s().size().widthMm());
             h.set(Math.round(heightMm() * 100) / 100.0);
             link.setSelected(s().size().linked());
-            link.setTooltip(new Tooltip(s().size().linked() ? "Linked: width and height keep their proportions. Click to set them separately"
+            link.setTooltip(Controls.tip(s().size().linked() ? "Linked: width and height keep their proportions. Click to set them separately"
                     : "Unlinked: width and height are set separately (image A is stretched to fit). Click to link them"));
         });
         Node wf = Properties.field("Width (mm)", w), hf = Properties.field("Height (mm)", h);

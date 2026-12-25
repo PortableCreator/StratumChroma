@@ -47,6 +47,40 @@
 .segmented .toggle-button { -fx-background-color: transparent; -fx-border-color: transparent; -fx-text-fill: -ink-muted; -fx-min-height: 22px; -fx-pref-height: 22px; }
 .segmented .toggle-button:selected { -fx-background-color: -bg-300; -fx-text-fill: -ink; }
 
+/* ToolStrip: the image editor's tools panel, in place of Properties while editing (#76, design/components/ToolStrip) */
+.tool-panel { -fx-background-color: -bg-100; -fx-border-color: -line transparent transparent transparent; }
+.tool-panel-body { -fx-padding: 12px; -fx-spacing: 24px; }
+.tool-panel-section.ruled { -fx-border-color: transparent transparent transparent -line; -fx-padding: 0 0 0 24px; }
+.tool-panel-body.ruled { -fx-border-color: -line transparent transparent transparent; }
+.tool-strip { -fx-spacing: 4px; -fx-alignment: center-left; }
+.tool-strip-rule { -fx-background-color: -line; -fx-min-width: 1px; -fx-pref-width: 1px; -fx-max-width: 1px; -fx-min-height: 20px; -fx-pref-height: 20px; -fx-max-height: 20px; }
+.tool-button { -fx-background-color: transparent; -fx-border-color: transparent; -fx-padding: 0; -fx-min-width: 28px; -fx-pref-width: 28px; -fx-max-width: 28px; }
+.tool-button .icon { -fx-stroke: -ink-muted; }
+.tool-button:hover { -fx-background-color: -bg-300; }
+.tool-button:hover .icon { -fx-stroke: -ink; }
+.tool-button:armed { -fx-background-color: -bg-300; }
+.tool-button:selected { -fx-background-color: -side-a-soft; -fx-border-color: -side-a; -fx-border-width: 1px; }
+.tool-button:selected .icon { -fx-stroke: -ink; }
+.tool-button:focused { -fx-border-color: -focus, transparent; -fx-border-width: 2px, 1px; -fx-border-insets: -4px, 0; -fx-border-radius: 6px, 4px; }
+/* The focus ring sits outside, so the selected tool keeps its side-a edge (#219). */
+.tool-button:selected:focused { -fx-border-color: -focus, -side-a; }
+.tool-button:disabled { -fx-opacity: 0.45; }
+.tool-colors { -fx-min-width: 28px; -fx-pref-width: 28px; -fx-min-height: 28px; -fx-pref-height: 28px; }
+.tool-color { -fx-border-color: -line-strong; -fx-border-width: 1px; -fx-border-radius: 2px; -fx-background-radius: 2px; -fx-min-width: 18px; -fx-pref-width: 18px; -fx-min-height: 18px; -fx-pref-height: 18px; }
+.tool-color:focused { -fx-border-color: -focus; -fx-border-width: 2px; }
+.button.tool-color, .button.paint-chip { -fx-padding: 0; }
+.paint-chip .icon { -fx-stroke: -ink-muted; }
+.paint-chip { -fx-border-color: -line-strong; -fx-border-width: 1px; -fx-border-radius: 2px; -fx-background-radius: 2px; -fx-min-width: 22px; -fx-pref-width: 22px; -fx-min-height: 22px; -fx-pref-height: 22px; }
+.paint-chip:selected { -fx-border-color: -ink; -fx-border-width: 2px; }
+.history-step { -fx-min-height: 28px; -fx-pref-height: 28px; -fx-padding: 0 8px; -fx-background-radius: 4px; }
+.history-step:hover { -fx-background-color: -bg-300; }
+.history-step.current { -fx-background-color: -side-a-soft; }
+.history-step.undone { -fx-text-fill: -ink-faint; }
+/* the editor's selection (ToolStrip README "Selections"): a dashed focus line over a solid bg-000 one */
+.edit-selection { -fx-fill: null; -fx-stroke-width: 1; }
+.edit-selection.under { -fx-stroke: -bg-000; }
+.edit-selection.ants { -fx-stroke: -focus; -fx-stroke-dash-array: 4 3; }
+
 /* Model preview */
 .viewport { -fx-border-color: -line; -fx-border-radius: 8px; -fx-background-radius: 8px; }
 .ruler { -fx-background-color: -bg-100; -fx-border-color: transparent -line -line transparent; }
@@ -106,12 +140,7 @@
 .chip.chip-a { -fx-background-color: -side-a-soft; }
 .chip.chip-b { -fx-background-color: -side-b-soft; }
 .chip-pick { -fx-border-color: -line-strong; -fx-border-radius: 4px; -fx-background-radius: 4px; -fx-padding: 0; -fx-cursor: hand; }
-.chip-pick.chip-clear { -fx-border-color: -ink; -fx-border-width: 2px; -fx-opacity: 0.6; }
 .border-top-rule { -fx-border-color: -line transparent transparent transparent; }
-.titled-pane.cleanup > .title { -fx-background-color: transparent; -fx-padding: 4px 0; }
-.titled-pane.cleanup > .title > .text { -fx-fill: -ink; }
-.titled-pane.cleanup > .title > .arrow-button > .arrow { -fx-background-color: -ink-muted; }
-.titled-pane.cleanup > .content { -fx-background-color: transparent; -fx-border-color: transparent; -fx-padding: 8px 0 0 0; }
 .gizmo-box { -fx-fill: transparent; -fx-stroke: -side-b; -fx-stroke-width: 1; }
 .gizmo-box:focused { -fx-stroke-width: 2; }
 .gizmo-stem { -fx-stroke: -side-b; -fx-stroke-width: 1; }

@@ -15,7 +15,7 @@ import java.io.IOException;
 import java.util.function.Function;
 
 /**
- * The golden encoding (scripts/golden-rec.ts) onto the port's types: a typed array {$t, b64} is a
+ * The golden encoding (scripts/golden-rec.ts, tag v0.4.0) onto the port's types: a typed array {$t, b64} is a
  * Java primitive array and back; everything else is Jackson's own record and List mapping.
  */
 public final class Codec {

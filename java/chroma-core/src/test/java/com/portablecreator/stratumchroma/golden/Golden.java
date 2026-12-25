@@ -19,7 +19,7 @@ import java.util.Map;
 import java.util.zip.GZIPInputStream;
 
 /**
- * Reads the fixtures {@code npm run golden} records from scripts/verify.ts (scripts/golden-rec.ts):
+ * Reads the fixtures recorded from Electron 0.4.0's scripts/verify.ts (scripts/golden-rec.ts, tag v0.4.0):
  * one {@code <module>.<function>.json.gz} per core function, each call's arguments, result, and the
  * arguments it changed in place. JSON as written there: typed arrays are {@code {$t, b64}} with the
  * bytes little-endian, {@code {$n}} is undefined / NaN / Infinity, {@code {$map}} / {@code {$set}},
