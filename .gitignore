@@ -1,9 +1,3 @@
-# the retired Electron build's local leftovers (0.4.x is at tag v0.4.0)
-node_modules/
-dist/
-dist-electron/
-release/
-/build/
 *.log
 .DS_Store
 

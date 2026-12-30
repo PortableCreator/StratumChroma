@@ -73,7 +73,10 @@ public class App extends Application {
 
     @Override
     public void start(Stage stage) {
-        platform = new FxPlatform(() -> stage);
+        List<String> args = getParameters().getRaw();
+        int regress = args.indexOf("--regress");
+        // --regress keeps its recent list and preferences to itself (#269), set before anything reads them
+        platform = new FxPlatform(() -> stage, regress >= 0 ? Path.of(args.get(regress + 1)).resolve("user-data") : null);
         st = new AppState(platform.seams());
         bench = new Workbench(st, platform);
         boolean extended = Boolean.getBoolean("javafx.enablePreview");
@@ -150,7 +153,6 @@ public class App extends Application {
             st.requestClose().thenAccept(ok -> { if (ok) Platform.runLater(Platform::exit); });
         });
 
-        List<String> args = getParameters().getRaw();
         Tour tour = new Tour(st, overlay, platform);
         Button gear = (Button) title.lookup("#settings");
         gear.setOnAction(e -> settings(gear, tour));
@@ -168,7 +170,6 @@ public class App extends Application {
         args.stream().filter(a -> a.toLowerCase().endsWith(".scproj")).findFirst()
                 .ifPresent(a -> Platform.runLater(() -> st.openRecent(Path.of(a))));
         // Gate 3's regression run (#164): --regress <outdir> <ChessKids.png> <Icon.jpg> <logo.jpg>
-        int regress = args.indexOf("--regress");
         if (regress >= 0) {
             Regress r = new Regress(st, platform, scene, bench, tour, Path.of(args.get(regress + 1)));
             Thread.ofPlatform().daemon().start(() -> {

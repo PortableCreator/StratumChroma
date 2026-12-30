@@ -48,6 +48,10 @@ public final class Types {
 
     public static final AddedImage DEFAULT_ADDED = new AddedImage("", "merge", "horizontal", 100, IDENTITY_TRANSFORM, DEFAULT_CLEANUP);
 
+    /** How many images may be added besides A (#74): letters A to H.
+     *  shortcut: a fixed cap, as each image is held decoded; measure memory before raising it. */
+    public static final int MAX_ADDED = 7;
+
     public record Hole(boolean enabled, double diameterMm, double insetMm, String edge) {}
 
     /** kind: image | rect | rounded-rect | circle | hexagon | tag; fit: cover | contain. */

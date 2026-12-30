@@ -174,12 +174,26 @@ final class Regress {
         return p;
     }
 
+    private static byte[] readOrNull(Path p) {
+        try { return Files.readAllBytes(p); } catch (java.io.IOException e) { return null; }
+    }
+
+    /** The user's own preferences (FxPlatform's node), to compare; never printed. */
+    private static Map<String, String> userPrefs() throws java.util.prefs.BackingStoreException {
+        java.util.prefs.Preferences p = FxPlatform.userPrefs();
+        Map<String, String> all = new LinkedHashMap<>();
+        for (String k : p.keys()) all.put(k, p.get(k, null));
+        return all;
+    }
+
     // ---- the run ----
 
     int run(Path chessKids, Path icon, Path logo) throws Exception {
         Files.createDirectories(out);
-        // The tour step marks the tour seen; put the user's preference back afterwards.
-        String tourSeen = platform.get(Tour.SEEN);
+        // The run keeps its recent list and preferences to itself (#269): the user's must be the same at the end.
+        Path userRecent = FxPlatform.userData().resolve("recent.json");
+        byte[] recent0 = readOrNull(userRecent);
+        Map<String, String> prefs0 = userPrefs();
         Thread.sleep(1500);
 
         step("tour: Use a sample image loads image A", () -> {
@@ -599,7 +613,8 @@ final class Regress {
 
         boolean danger = fx(() -> st.status() != null && st.status().kind().equals("danger"));
         check("no uncaught errors and no failed action", errors.isEmpty() && !danger, String.join(" | ", errors.stream().limit(3).toList()) + (danger ? " status: " + fx(() -> st.status().text()) : ""));
-        platform.put(Tour.SEEN, tourSeen);
+        check("the user's recent projects and preferences are untouched (#269)",
+                java.util.Arrays.equals(recent0, readOrNull(userRecent)) && prefs0.equals(userPrefs()));
         System.out.println("RESULT " + passed + " of " + (passed + failed.size()) + " pass" + (failed.isEmpty() ? "" : "; failed: " + failed));
         return failed.isEmpty() ? 0 : 1;
     }

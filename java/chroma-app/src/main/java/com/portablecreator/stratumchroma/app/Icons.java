@@ -28,7 +28,6 @@ public final class Icons {
     public static final String EYE_OFF = "M1.5 8S4 3.5 8 3.5 14.5 8 14.5 8 12 12.5 8 12.5 1.5 8 1.5 8zM2.5 2.5l11 11";
     public static final String RESET = "M3 8a5 5 0 1 0 1.5-3.5M3 2.5v3h3";
     public static final String EYEDROPPER = "M10.5 2.5l3 3-1.5 1.5-3-3zM9 4l3 3-6.5 6.5H2.5v-3z";
-    public static final String CLEAR = "M2.5 2.5h11v11h-11zM2.5 13.5l11-11";
     public static final String LINK = "M6.5 9.5l3-3M7 4.5l1-1a2.8 2.8 0 0 1 4 4l-1 1M9 11.5l-1 1a2.8 2.8 0 0 1-4-4l1-1";
     public static final String COLLAPSE = "M13 2v12M9 5L6 8l3 3";
     public static final String HELP = "M8 1.5a6.5 6.5 0 1 1 0 13a6.5 6.5 0 1 1 0-13M6.2 6.2a1.9 1.9 0 1 1 2.6 1.8c-.5.2-.8.6-.8 1.1v.4M8 11.2v.3";

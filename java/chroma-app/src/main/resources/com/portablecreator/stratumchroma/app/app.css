@@ -15,7 +15,6 @@
 /* Columns */
 .column { -fx-background-color: -bg-100; }
 .border-right { -fx-border-color: transparent -line transparent transparent; }
-.border-left { -fx-border-color: transparent transparent transparent -line; }
 .column-header, .action-bar, .layer-list { -fx-border-color: transparent transparent -line transparent; }
 .column-header.border-top { -fx-border-color: -line transparent -line transparent; }
 .column-scroll, .column-scroll > .viewport, .column-scroll:focused { -fx-background-color: transparent; -fx-background: transparent; -fx-padding: 0; -fx-background-insets: 0; -fx-border-width: 0; }
@@ -140,7 +139,6 @@
 .chip.chip-a { -fx-background-color: -side-a-soft; }
 .chip.chip-b { -fx-background-color: -side-b-soft; }
 .chip-pick { -fx-border-color: -line-strong; -fx-border-radius: 4px; -fx-background-radius: 4px; -fx-padding: 0; -fx-cursor: hand; }
-.border-top-rule { -fx-border-color: -line transparent transparent transparent; }
 .gizmo-box { -fx-fill: transparent; -fx-stroke: -side-b; -fx-stroke-width: 1; }
 .gizmo-box:focused { -fx-stroke-width: 2; }
 .gizmo-stem { -fx-stroke: -side-b; -fx-stroke-width: 1; }
@@ -170,11 +168,6 @@
 
 .chip-transparent { -fx-background-color: -bg-300, -bg-100; -fx-background-insets: 0, 4px; }
 .chip-pick.chip-on { -fx-border-color: -ink; -fx-border-width: 2px; }
-.chip-picker { -fx-color-label-visible: false; -fx-background-color: transparent; -fx-padding: 0; -fx-pref-width: 24px; -fx-pref-height: 22px; }
-.chip-picker .arrow-button { -fx-padding: 0; -fx-pref-width: 0; }
-.chip-picker .arrow-button .arrow { -fx-padding: 0; -fx-shape: null; }
-.chip-picker .color-picker-label { -fx-padding: 0; }
-.chip-picker .color-picker-label .picker-color-rect { -fx-stroke: -line-strong; -fx-width: 20px; -fx-height: 20px; }
 .help { -fx-cursor: help; -fx-padding: 0 2px; }
 .help .icon { -fx-stroke: -ink-faint; -fx-stroke-width: 1.2; -fx-scale-x: 0.85; -fx-scale-y: 0.85; }
 .help:hover .icon, .help:focused .icon { -fx-stroke: -ink; }

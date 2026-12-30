@@ -2,11 +2,11 @@
 # The Microsoft Store package of the JavaFX app (#166): package.sh's app image packed as an MSIX with
 # makeappx, under the Store identity (Partner Center > Product identity; it lives here, in the manifest
 # below, the one 0.4.0 shipped with). The Store signs it, so it is unsigned here and will not sideload as is.
-#   VERSION (default 0.6.0): must be above the last Store submission; MSIX wants four parts, .0 is added.
+#   VERSION (default 0.6.1): must be above the last Store submission; MSIX wants four parts, .0 is added.
 #   Needs the Windows 10 SDK (makeappx). The tiles are icons/*.png (./gradlew :tools:icon renders them, committed).
 set -euo pipefail
 cd "$(dirname "$0")"
-VERSION=${VERSION:-0.6.0}
+VERSION=${VERSION:-0.6.1}
 
 APPX_ASSETS=icons
 

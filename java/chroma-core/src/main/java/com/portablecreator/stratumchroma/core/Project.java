@@ -1,6 +1,10 @@
 package com.portablecreator.stratumchroma.core;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
+import com.fasterxml.jackson.core.JsonFactory;
+import com.fasterxml.jackson.core.JsonParser;
+import com.fasterxml.jackson.core.JsonToken;
+import com.fasterxml.jackson.core.StreamReadConstraints;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
@@ -12,6 +16,7 @@ import com.portablecreator.stratumchroma.core.Types.RawImage;
 import com.portablecreator.stratumchroma.core.Types.Settings;
 import com.portablecreator.stratumchroma.core.Types.Transform;
 
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.LinkedHashMap;
@@ -56,7 +61,9 @@ public final class Project {
         public ProjectException(String message) { super(message); }
     }
 
-    private static final ObjectMapper MAPPER = new ObjectMapper()
+    /** Images embed as base64 strings, past Jackson's default 20M chars from a ~15 MB image (#262); a Java String's own limit is the cap. */
+    private static final ObjectMapper MAPPER = new ObjectMapper(JsonFactory.builder()
+            .streamReadConstraints(StreamReadConstraints.builder().maxStringLength(Integer.MAX_VALUE).build()).build())
             .disable(com.fasterxml.jackson.databind.DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES);
 
     /** Before #72 the face was A's whole canvas; this keeps B where it was against the art (#97). */
@@ -195,6 +202,9 @@ public final class Project {
 
     private static boolean isObject(JsonNode v) { return v != null && v.isObject(); }
 
+    /** Settings holding ints (Types' Integer fields): a number past an int takes the default rather than failing the open (#262). */
+    private static final Set<String> INTS = Set.of("removedColors", "order", "bandLayers", "colorIndex");
+
     private static final Map<String, Set<String>> ENUMS = Map.of(
             "placement", Set.of("none", "merge", "back"),
             "mirror", Set.of("none", "horizontal", "vertical"),
@@ -228,11 +238,11 @@ public final class Project {
         if (def.isArray()) {
             ArrayNode out = f.arrayNode();
             if (v != null && v.isArray())
-                for (JsonNode x : v) if (key.equals("transparent") ? isHex(x) : x.isNumber()) out.add(x);
+                for (JsonNode x : v) if (key.equals("transparent") ? isHex(x) : x.isNumber() && (!INTS.contains(key) || x.canConvertToInt())) out.add(x);
             return out;
         }
         if (def.isObject()) return overDefaults(def, v);
-        if (def.isNull()) return v != null && v.isNumber() ? v : NullNode.getInstance(); // backing.colorIndex
+        if (def.isNull()) return v != null && v.isNumber() && (!INTS.contains(key) || v.canConvertToInt()) ? v : NullNode.getInstance(); // backing.colorIndex
         if (!typeOf(v).equals(typeOf(def))) return def;
         if (v.isNumber()) {
             double[] r = RANGES.getOrDefault(key, new double[]{Double.NEGATIVE_INFINITY, Double.POSITIVE_INFINITY});
@@ -283,6 +293,22 @@ public final class Project {
 
     private static String idOf(JsonNode v) { return isObject(v) && v.has("id") && v.get("id").isTextual() ? v.get("id").asText() : ""; }
 
+    /** The file's version field, read without building the document; PROJECT_VERSION when it has none. */
+    public static int versionOf(String text) {
+        try (JsonParser p = MAPPER.getFactory().createParser(text)) {
+            if (p.nextToken() != JsonToken.START_OBJECT) return PROJECT_VERSION;
+            while (p.nextToken() == JsonToken.FIELD_NAME) {
+                String key = p.currentName();
+                p.nextToken();
+                if (key.equals("version")) return p.getValueAsInt(PROJECT_VERSION);
+                p.skipChildren();
+            }
+        } catch (IOException e) {
+            return PROJECT_VERSION;
+        }
+        return PROJECT_VERSION;
+    }
+
     /** Parses a project file; throws with a message fit to show the user. */
     public static ProjectFile parseProject(String text, String fileName) throws ProjectException {
         ProjectException bad = new ProjectException("Couldn't open " + fileName + ". It isn't a StratumChroma project.");
@@ -296,6 +322,12 @@ public final class Project {
         if (doc.get("version").asDouble() > EDITED_VERSION)
             throw new ProjectException(fileName + " was saved by a newer StratumChroma. Update the app to open it.");
         JsonNode images = isObject(doc.get("images")) ? doc.get("images") : JsonNodeFactory.instance.objectNode();
+        // Refused before any image is decoded: the app holds MAX_ADDED layers over A (#262).
+        JsonNode list = images.has("added") && images.get("added").isArray() ? images.get("added") : JsonNodeFactory.instance.arrayNode();
+        int count = 0;
+        for (JsonNode x : list) if (isObject(x)) count++;
+        if (count > Types.MAX_ADDED)
+            throw new ProjectException("Couldn't open " + fileName + ". It holds " + (count + 1) + " images, and a project holds at most " + (Types.MAX_ADDED + 1) + ".");
         ProjectImage a = image(images.get("a"));
         if (a == null) throw bad;
         boolean v3 = doc.get("version").asDouble() >= EDITED_VERSION;

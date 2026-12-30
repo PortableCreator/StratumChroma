@@ -27,6 +27,7 @@ import com.portablecreator.stratumchroma.app.Controls.NumberField;
 import com.portablecreator.stratumchroma.app.Controls.SliderRow;
 
 import static com.portablecreator.stratumchroma.app.Controls.unit;
+import static com.portablecreator.stratumchroma.app.Shell.colhead;
 import static com.portablecreator.stratumchroma.app.Shell.header;
 
 /**
@@ -187,12 +188,6 @@ final class Properties extends VBox {
     private static Label muted(String s) {
         Label l = new Label(s);
         l.getStyleClass().add("muted");
-        return l;
-    }
-
-    private static Label colhead(String s) {
-        Label l = new Label(s.toUpperCase());
-        l.getStyleClass().addAll("t-column-header", "muted");
         return l;
     }
 

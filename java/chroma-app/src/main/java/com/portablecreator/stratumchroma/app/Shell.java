@@ -55,6 +55,13 @@ public final class Shell {
     // ---- parts ----
 
     /** A column header: 40px, uppercase column-header text, then its controls. */
+    /** A group's heading inside a column (Shape, Size, Transform). */
+    static Label colhead(String s) {
+        Label l = new Label(s.toUpperCase());
+        l.getStyleClass().addAll("t-column-header", "muted");
+        return l;
+    }
+
     static HBox header(String title, Node... right) {
         Label t = new Label(title.toUpperCase());
         t.getStyleClass().addAll("t-column-header", "muted");
@@ -135,11 +142,5 @@ public final class Shell {
     static <T extends javafx.scene.control.Control> T disabled(T c) {
         c.setDisable(true);
         return c;
-    }
-
-    private static void fixed(Region r, double w) {
-        r.setMinWidth(w);
-        r.setPrefWidth(w);
-        r.setMaxWidth(w);
     }
 }

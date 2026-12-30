@@ -60,12 +60,12 @@ body { margin: 0; padding: 16px; background: var(--bg-100); color: var(--ink); f
 
 /* SwatchList */
 .sp-swatches { display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: var(--radius-md); overflow: hidden; }
-.sp-swatch { display: grid; grid-template-columns: 18px 20px 64px 1fr 40px auto 18px 18px; gap: var(--space-1); align-items: center; height: 32px; padding: 0 var(--space-2); background: var(--bg-200); border-top: 1px solid var(--line); }
+.sp-swatch { display: grid; grid-template-columns: 18px 20px 64px 1fr 40px auto 18px; gap: var(--space-1); align-items: center; height: 32px; padding: 0 var(--space-2); background: var(--bg-200); border-top: 1px solid var(--line); }
 .sp-swatch:first-child { border-top: 0; }
 .sp-swatch--clear .sp-chip { background-color: var(--canvas); background-image: linear-gradient(45deg, var(--checker) 25%, transparent 25%, transparent 75%, var(--checker) 75%), linear-gradient(45deg, var(--checker) 25%, transparent 25%, transparent 75%, var(--checker) 75%); background-size: 8px 8px; background-position: 0 0, 4px 4px; }
 .sp-swatch--clear .sp-hex, .sp-swatch--clear .sp-pct { color: var(--ink-faint); }
 .sp-swatch--target { background: var(--bg-300); }
-/* Row actions: eyedropper, make transparent, remove; revealed on hover or
+/* Row actions: eyedropper and remove; revealed on hover or
    focus so the row reads as data until you reach for it. */
 .sp-swatch-drop svg { width: 12px; height: 12px; stroke: currentColor; fill: none; stroke-width: 1.5; }
 .sp-swatch-drop { width: 18px; height: 18px; padding: 0; display: grid; place-items: center; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--ink-muted); font: 400 15px/1 var(--font-sans); cursor: pointer; visibility: hidden; }

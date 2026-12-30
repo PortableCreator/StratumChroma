@@ -6,7 +6,6 @@ import com.portablecreator.stratumchroma.core.Types.RawImage;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Set;
 
 /**
  * The image editor's Effects (#76 E8): filters and color changes written into an image's pixels, kept as an ordered
@@ -19,7 +18,6 @@ import java.util.Set;
 public final class Effects {
     private Effects() {}
 
-    public static final Set<String> KINDS = Set.of("noise", "sharpen", "contrast", "flatten", "transparent", "replace");
     /** The History label of the effects an old project's settings became when it opened. */
     public static final String FROM_PROJECT = "From project settings";
     /** The tolerance an old transparent key (#38, a cluster within ΔE 10) opens with: about ΔE 10 in RGB. */

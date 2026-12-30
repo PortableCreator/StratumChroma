@@ -9,32 +9,44 @@ Windows and Linux desktop. From 0.5.0 the app is Java 27 + JavaFX 27 (`java/`);
 the Electron build it replaces (0.4.x) is at tag `v0.4.0`. macOS follows in
 0.7.0 (#200).
 
-![StratumChroma: a logo layered on a 16-color image](docs/screenshot.png)
+![StratumChroma: a logo layered on the sample image, with its 3D model](docs/screenshot.png)
 
 ## What it does
 
 Four parts, left to right: the projects rail; **Layers** above **Model
 settings** (Max colors, the palette, depth, shape, size); the selected image
-with its **Properties** (placement, transform, clean-up, transparent colors);
+with its **Properties** (placement, mirror, transform) and **Edit pixels**;
 and the **Model preview**: the face as it will print, where images are placed,
-and under it the 3D model or the SVG.
+and under it the 3D model or the SVG. Edit pixels opens the image editor: its
+canvas takes the Model preview's place and Model settings' width, its tools
+Properties'.
 
 - **Max colors** — 2 to 16, k-means in CIELAB so the palette is perceptual.
   It is a ceiling: colors closer than **Merge similar** (about ΔE) become one,
   so JPG noise and a line's anti-aliased rim don't each take a filament. The
   palette starts from a deterministic split rather than random seeds, so one
   step of any slider moves the colors a little instead of jumping.
-- **Noise reduction** — an OpenCV bilateral filter on the source before
-  anything else; off by default.
-- **Flatten shading** — grows the image into regions bounded by real (Canny)
-  edges and paints each one its average, so colors split at edges rather than
-  in the middle of a gradient or vignette; off by default.
-- **Edge smoothing** — soft or JPEG edges come out clean: thin bands that are
-  only a blend of their two neighbours (or a chroma-bleed rim) take a side
-  instead of becoming a third color, then a relabel lets stray pixels follow
-  their neighbours. The slider sets how strongly.
-- **Detail** — merges small specks into their neighbours at the low end, keeps
-  small islands at the high end. Measured in mm² on the model.
+- **Image editor** — **Edit pixels** edits one image in its own pixels:
+  Paintbrush, Eraser and Color picker; Rectangle, Ellipse, Lasso and Magic
+  wand selections; the Paint bucket; Move, for the selected pixels or the
+  selection alone; its own undo history. **Effects** change the whole image,
+  one step each: Noise reduction, Sharpen, Local contrast, Flatten shading,
+  Make a color transparent and Replace a color. **Clean-up** holds Edge
+  smoothing, Straighten outlines, Detail and Minimum line width. **Done** hands
+  the edit back as one undo step; the palette keeps its colors unless the
+  effects changed.
+- **Noise reduction** — an editor effect, with four methods: bilateral
+  (OpenCV's edge-keeping blur), guided (keeps small text), median (for specks
+  and dust) and non-local means (slowest, about a second on a large photo).
+- **Flatten shading** — an editor effect: grows the image into regions
+  bounded by real (Canny) edges and paints each one its average, so colors
+  split at edges rather than in the middle of a gradient or vignette.
+- **Edge smoothing** (Clean-up) — soft or JPEG edges come out clean: thin
+  bands that are only a blend of their two neighbours (or a chroma-bleed rim)
+  take a side instead of becoming a third color, then a relabel lets stray
+  pixels follow their neighbours. The slider sets how strongly.
+- **Detail** (Clean-up) — merges small specks into their neighbours at the
+  low end, keeps small islands at the high end. Measured in mm² on the model.
 - **Remove a color** — the × on a swatch row drops that color and repaints its
   pixels from the colors that border them, so you can get down to the
   printer's slot count without re-reducing at a lower k.
@@ -122,9 +134,10 @@ chroma-app/package-msix.sh      # the Store's MSIX (Windows SDK)
 `TOOLS` points `package.sh` at the folder with `jdk-27*`, `javafx-jmods-27*`
 and `javafx-sdk-27*` (required); every Gradle call needs `OPENCV_JAVA_DIR`.
 jpackage cannot cross-build, so each OS makes its own packages. The packaged
-app checks itself against Electron 0.4.0's release checks plus the Alt
-eyedropper with `StratumChroma --regress <outdir> ChessKids.png Icon.jpg
-image_f767ce15.jpg` (37 checks).
+app checks itself with `StratumChroma --regress <outdir> ChessKids.png
+Icon.jpg image_f767ce15.jpg` (59 checks): Electron 0.4.0's release checks, the
+Alt eyedropper, the image editor, switching layers while editing and every
+tour step.
 
 `java/linux-check.sh` runs the whole Linux check in a throwaway Ubuntu 24.04
 container (Docker): it builds OpenCV, runs the tests, makes the deb, rpm and
@@ -183,4 +196,4 @@ This is a draft. Deliberately unfinished:
 - **Mesh** — outlines are smoothed to 45° at most: curves are short straight
   runs rather than true arcs. Raise the Mesh grid to make those runs finer.
 
-What changed in each version is in `CHANGELOG.md`. What comes next: the STL import epic (#3) and its stages (#4–#8). `docs/issues/` keeps the original write-ups.
+What changed in each version is in `CHANGELOG.md`. What comes next: 0.6.1, 0.7.0 Lithophanes and 0.8.0. `docs/issues/` keeps the original write-ups.

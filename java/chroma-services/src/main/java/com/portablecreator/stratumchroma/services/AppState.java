@@ -2,7 +2,6 @@ package com.portablecreator.stratumchroma.services;
 
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.portablecreator.stratumchroma.core.Color;
 import com.portablecreator.stratumchroma.core.Depth;
 import com.portablecreator.stratumchroma.core.Effects;
 import com.portablecreator.stratumchroma.core.Effects.Effect;
@@ -32,12 +31,13 @@ import com.portablecreator.stratumchroma.core.Zip;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -58,9 +58,8 @@ import java.util.function.UnaryOperator;
  * and re-decoding a swapped image into the worker (the slots hold the decoded pixels).
  */
 public final class AppState {
-    /** How many images may be added besides A (#74): letters A to H.
-     *  shortcut: a fixed cap, as each image is held decoded; measure memory before raising it. */
-    public static final int MAX_ADDED = 7;
+    /** How many images may be added besides A (#74): Types.MAX_ADDED, which an open enforces too (#262). */
+    public static final int MAX_ADDED = Types.MAX_ADDED;
     static final int UNDO_LIMIT = 100;
     /** changes closer together than this are one step, so a slider drag undoes at once */
     public static final long UNDO_BURST_MS = 500;
@@ -161,7 +160,6 @@ public final class AppState {
     private Processing processing;
     private RGB focusColor;
     private String selectedSide = "a";
-    private String editing;
     /** The image the pixel editor is open on (#76). */
     private String editingKey;
     private Runnable editFlush;
@@ -171,6 +169,8 @@ public final class AppState {
     private String switchTo;
     /** An emit that records only: the editor goes from one image to the next without showing it closed between. */
     private boolean quiet;
+    /** Listeners are running (#278); an emit meanwhile runs them again after this pass, never inside it. */
+    private boolean notifying, notifyAgain;
     private Picking picking;
     private boolean altHeld;
     private String altHex;
@@ -207,6 +207,8 @@ public final class AppState {
     /** The run in flight builds the output (the model: Auto-render, Render model, an export; or the SVG's trace),
      *  not only the picture. */
     private boolean buildingModel;
+    /** The model stage; a test swaps it to make a run fail (#263). */
+    java.util.function.BiFunction<ImageResult, Settings, BuiltModel> modelStage = Pipeline::buildModel;
 
     public AppState(Seams env) {
         this.env = env;
@@ -229,7 +231,7 @@ public final class AppState {
     public RawImage editedOf(String key) { String k = editKey(key); Edited e = k == null ? null : edited.get(k); return e == null ? null : e.pixels(); }
     /** The effects image `key`'s edit applied, in order (#76 E8); empty when none. */
     public List<Effect> effectsOf(String key) { String k = editKey(key); Edited e = k == null ? null : edited.get(k); return e == null ? List.of() : e.effects(); }
-    /** The pixel editor is open (#76); not editing(), which is the image settings panel. */
+    /** The pixel editor is open (#76). */
     public boolean isEditing() { return editingKey != null; }
     /** the helper thread, for the image editor's Apply (#250) */
     public java.util.concurrent.Executor helper() { return env.helper(); }
@@ -257,7 +259,6 @@ public final class AppState {
     public Processing processing() { return processing; }
     public RGB focusColor() { return focusColor; }
     public String selectedSide() { return selectedSide; }
-    public String editing() { return editing; }
     public Picking picking() { return picking; }
     public boolean altHeld() { return altHeld; }
     public String altHex() { return altHex; }
@@ -341,8 +342,19 @@ public final class AppState {
             seenEdited = edited;
         }
         if (quiet) return;
-        for (Runnable w : List.copyOf(watchers)) w.run();
-        for (Runnable l : List.copyOf(listeners)) l.run();
+        // An emit from inside a listener (a swatch row's mouse-exited as ModelSettings.build clears its rows) rebuilt
+        // the panel inside that clear, which then read past the shortened list (#278): it runs once this pass is done.
+        if (notifying) { notifyAgain = true; return; }
+        notifying = true;
+        try {
+            do {
+                notifyAgain = false;
+                for (Runnable w : List.copyOf(watchers)) w.run();
+                for (Runnable l : List.copyOf(listeners)) l.run();
+            } while (notifyAgain);
+        } finally {
+            notifying = false;
+        }
     }
 
     /** Completes (on the ui executor) once `cond` holds after a change, or at once. */
@@ -361,9 +373,11 @@ public final class AppState {
 
     private static Map<Integer, String> emptyOverrides() { return Collections.unmodifiableMap(new LinkedHashMap<>()); }
 
+    static final String OUT_OF_MEMORY = "Ran out of memory. Try a smaller image or a lower Mesh grid.";
+
     private void fail(Throwable err) {
         Throwable e = err instanceof CompletionException && err.getCause() != null ? err.getCause() : err;
-        status = new Status("danger", e.getMessage() != null ? e.getMessage() : String.valueOf(e));
+        status = new Status("danger", e instanceof OutOfMemoryError ? OUT_OF_MEMORY : e.getMessage() != null ? e.getMessage() : String.valueOf(e));
     }
 
     // ---- runs ----
@@ -468,7 +482,7 @@ public final class AppState {
                     result = early;
                     emit();
                 }));
-                BuiltModel m = withModel ? Pipeline.buildModel(r, s) : null;
+                BuiltModel m = withModel ? modelStage.apply(r, s) : null;
                 env.ui().execute(() -> {
                     lastImage = r;
                     lastSettings = s;
@@ -479,7 +493,7 @@ public final class AppState {
                     if (m != null) modelArrived(false);
                     runEnded();
                 });
-            } catch (RuntimeException err) {
+            } catch (Throwable err) { // an Error too (out of memory, #263), or the run never ends
                 env.ui().execute(() -> {
                     fail(err);
                     modelArrived(true);
@@ -522,7 +536,7 @@ public final class AppState {
             try {
                 SvgArt art = Svg.traceSvg(r.faceA.index(), r.faceA.width(), r.faceA.height(), r.palette, r.bounds.x(), r.bounds.y());
                 env.ui().execute(() -> { svg = art; svgFrom = from; runEnded(); });
-            } catch (RuntimeException err) {
+            } catch (Throwable err) { // an Error too (out of memory, #263), or the run never ends
                 env.ui().execute(() -> { fail(err); svgFrom = from; runEnded(); }); // svgFrom set: no retry loop
             }
         });
@@ -542,8 +556,8 @@ public final class AppState {
             BuiltModel m;
             try {
                 if (r == null) throw new IllegalStateException("No image loaded");
-                m = Pipeline.buildModel(r, s);
-            } catch (RuntimeException err) {
+                m = modelStage.apply(r, s);
+            } catch (Throwable err) { // an Error too (out of memory, #263), or the run never ends
                 env.ui().execute(() -> { fail(err); modelEnded(true); });
                 return;
             }
@@ -705,6 +719,9 @@ public final class AppState {
         RawImage raw;
         try {
             raw = env.decoder().decode(bytes, name);
+        } catch (OutOfMemoryError err) {
+            setStatus(tooLarge(name));
+            return;
         } catch (RuntimeException err) {
             fail(err);
             emit();
@@ -725,7 +742,9 @@ public final class AppState {
         return false;
     }
 
-    private record ReadFile(Path path, byte[] bytes, RawImage raw, Exception err) {}
+    private record ReadFile(Path path, byte[] bytes, RawImage raw, Throwable err) {}
+
+    private static Status tooLarge(String name) { return new Status("danger", name + " is too large to open."); }
 
     /** Picked or dropped files (#231): read and decoded on the helper, then added in order on the ui thread, each
      *  checked against the editor and the image limit as it lands. Completes on the ui thread once all landed. */
@@ -737,6 +756,7 @@ public final class AppState {
         status = adding;
         emit();
         CompletableFuture<Void> landed = CompletableFuture.completedFuture(null);
+        Status[] error = {null}; // a file that failed, said again once the drop is in: a later one landing clears it
         for (int i = 0; i < files.size(); i++) {
             Path f = files.get(i);
             boolean last = i == files.size() - 1;
@@ -745,8 +765,8 @@ public final class AppState {
                 try {
                     bytes = Files.readAllBytes(f);
                     return new ReadFile(f, bytes, env.decoder().decode(bytes, f.getFileName().toString()), null);
-                } catch (IOException | RuntimeException e) {
-                    return new ReadFile(f, bytes, null, e);
+                } catch (IOException | RuntimeException | OutOfMemoryError e) { // one file too large leaves the rest of the drop (#263)
+                    return new ReadFile(f, null, null, e);
                 }
             }, env.helper());
             landed = landed.thenCompose(v -> read).thenAcceptAsync(r -> {
@@ -755,8 +775,10 @@ public final class AppState {
                 String name = r.path().getFileName().toString();
                 if (status == adding) status = null;
                 if (r.err() instanceof IOException e) setStatus(new Status("danger", "Couldn't read " + name + ": " + e.getMessage()));
+                else if (r.err() instanceof OutOfMemoryError) setStatus(tooLarge(name));
                 else if (r.err() != null) { fail(r.err()); emit(); }
                 else importDecoded(r.bytes(), r.raw(), name, r.path());
+                if (r.err() != null) error[0] = status;
                 // Still reading the rest: say so, unless this one left a warning or an error.
                 if (!last && status == null) setStatus(adding);
             }, env.ui());
@@ -764,6 +786,7 @@ public final class AppState {
         return landed.whenCompleteAsync((v, e) -> {
             importing--;
             if (status == adding) status = null;
+            if (status == null && project == into) status = error[0];
             emit();
         }, env.ui());
     }
@@ -852,6 +875,12 @@ public final class AppState {
         return List.copyOf(out);
     }
 
+    /** A new set of palette images renumbers the clusters (#264): removals, overrides and the depth order go. */
+    private void clearClusterIds() {
+        settings = Records.with(settings, Map.of("removedColors", List.of(), "depth", clearedDepth(settings.depth())));
+        overrides = emptyOverrides();
+    }
+
     private static DepthSettings clearedDepth(DepthSettings d) {
         return new DepthSettings(d.enabled(), d.baseThickness(), d.layerHeight(), List.of(), List.of());
     }
@@ -869,8 +898,6 @@ public final class AppState {
         }
         if (images.a() == null) return;
         closeEditor();
-        // Its settings would describe an image that is gone, or moved to A.
-        editing = null;
         // Dropping A promotes the first layer (B) rather than leaving an empty primary.
         Settings s = settings;
         AddedImage first = s.added().isEmpty() ? null : s.added().get(0);
@@ -882,6 +909,7 @@ public final class AppState {
             edited = rekeyed(edited, Map.of(first.id(), "a"), "a");
             selectedSide = "a";
             settings = Records.with(withCleanup(s, first.cleanup()), "added", List.copyOf(s.added().subList(1, s.added().size())));
+            clearClusterIds();
             emit();
             schedule(0);
         } else {
@@ -897,12 +925,14 @@ public final class AppState {
     /** remove an added image and its settings entry (#74) */
     public void removeLayer(String id) {
         if (layerSlot(images, id) == null) return;
+        AddedImage gone = Types.layerOf(settings, id);
         closeEditor();
-        editing = null;
         images = new Images(images.a(), images.added().stream().filter(x -> !x.id().equals(id)).toList());
         edited = rekeyed(edited, Map.of(), id);
         selectedSide = "a";
         settings = Records.with(settings, "added", settings.added().stream().filter(e -> !e.id().equals(id)).toList());
+        // An unplaced layer is out of the palette, so removing it renumbers nothing.
+        if (gone != null && !gone.placement().equals("none")) clearClusterIds();
         emit();
         schedule(0);
     }
@@ -919,8 +949,6 @@ public final class AppState {
         images = new Images(b, images.added().stream().map(x -> x.id().equals(id) ? new Layer(id, a) : x).toList());
         // Each edit goes with its image.
         edited = rekeyed(edited, Map.of("a", id, id, "a"));
-        // The panel follows the image it was editing to its new side.
-        editing = "a".equals(editing) ? id : id.equals(editing) ? "a" : editing;
         // Each image keeps its clean-up across the swap; under a Shape each keeps its placement too (#52).
         if (s.shape().kind().equals("image")) {
             settings = Records.with(withCleanup(s, sb.cleanup()), "added", withAdded(s, i, Map.of("cleanup", Types.cleanupOf(s, "a"))));
@@ -930,6 +958,7 @@ public final class AppState {
             p.put("added", withAdded(s, i, Map.of("cleanup", Types.cleanupOf(s, "a"), "transform", s.shape().transform())));
             settings = Records.with(withCleanup(s, sb.cleanup()), p);
         }
+        clearClusterIds();
         emit();
         schedule(0);
     }
@@ -1040,16 +1069,6 @@ public final class AppState {
         if (editingKey != null) commitEdit(editingKey, editedOf(editingKey));
     }
 
-    /** Drop an image's edit, outside the editor (inside, Done with null does it): one undo step. */
-    public void revertEdits(String key) {
-        String k = editKey(key);
-        if (editingKey != null || k == null || !edited.containsKey(k)) return;
-        renumberIfEffectsChange(edited.get(k), null);
-        edited = rekeyed(edited, Map.of(), k);
-        emit();
-        schedule(0);
-    }
-
     /** Effects choose the palette (E8): when they change, removals, overrides and the depth order go, as with Max colors. */
     private void renumberIfEffectsChange(Edited from, Edited to) {
         List<Effect> a = from == null ? List.of() : from.effects(), b = to == null ? List.of() : to.effects();
@@ -1078,17 +1097,6 @@ public final class AppState {
         edits.forEach((k, v) -> { if (!gone.contains(k)) out.put(moves.getOrDefault(k, k), v); });
         // A move onto a dropped key (B's edit onto A's) wins over the dropped one.
         return out.equals(edits) ? edits : out.isEmpty() ? NO_EDITS : Collections.unmodifiableMap(out);
-    }
-
-    /** open an image's settings in place of the model view; it also selects it */
-    public void editImage(String key) {
-        AddedImage e = key.equals("a") ? null : Types.layerOf(settings, key);
-        String k = key.equals("a") ? "a" : e == null ? null : e.id();
-        if (k != null && slotOf(images, settings, k) != null) {
-            editing = k;
-            selectedSide = k;
-            emit();
-        }
     }
 
     private static int indexOfId(List<AddedImage> added, String id) {
@@ -1228,58 +1236,6 @@ public final class AppState {
         Map<String, Object> p = new LinkedHashMap<>();
         p.put(field, value);
         patchCleanup(key, p);
-    }
-
-    // ---- transparent colors (#38) ----
-
-    /** make a palette color clear, in A and in every merged image */
-    public void makeTransparent(int index) {
-        if (nonBase() <= 1) return;
-        PaletteEntry entry = entry(index);
-        // A Shape's base is not in the image, so it cannot be cleared (#52).
-        if (entry == null || Boolean.TRUE.equals(entry.base())) return;
-        // Every cluster printing as this row's hex (#56).
-        LinkedHashSet<String> set = new LinkedHashSet<>();
-        for (int c : entry.members() != null ? entry.members() : List.of(entry.index())) {
-            RGB rgb = result.printed.get(c);
-            set.add(Color.toHex(rgb.r(), rgb.g(), rgb.b()));
-        }
-        List<String> centers = List.copyOf(set);
-        // Clear in A and in every merged image: the color as it shows on the face (#38).
-        UnaryOperator<List<String>> add = list -> {
-            List<String> out = new ArrayList<>(list);
-            for (String c : centers) if (!list.contains(c)) out.add(c);
-            return List.copyOf(out);
-        };
-        Settings s = settings;
-        Map<String, Object> p = new LinkedHashMap<>();
-        p.put("transparent", add.apply(s.transparent()));
-        p.put("added", mapAdded(s, e -> "merge".equals(result.placements.get(e.id()))
-                ? Records.with(e, "cleanup", Records.with(e.cleanup(), "transparent", add.apply(e.cleanup().transparent()))) : e));
-        patchSettings(p);
-    }
-
-    /** make colors clear in one image, or bring them back: a merged row (#56) passes every member's hex */
-    public void toggleTransparent(String key, List<String> hexes) {
-        List<String> list = Types.cleanupOf(settings, key).transparent();
-        boolean clear = list.containsAll(hexes);
-        List<String> next = new ArrayList<>();
-        if (clear) for (String h : list) { if (!hexes.contains(h)) next.add(h); }
-        else {
-            next.addAll(list);
-            for (String h : hexes) if (!list.contains(h)) next.add(h);
-        }
-        patchCleanup(key, "transparent", List.copyOf(next));
-    }
-
-    /** bring a transparent color back in every image */
-    public void restoreTransparent(String hex) {
-        Settings s = settings;
-        Map<String, Object> p = new LinkedHashMap<>();
-        p.put("transparent", s.transparent().stream().filter(h -> !h.equals(hex)).toList());
-        p.put("added", mapAdded(s, e -> e.cleanup().transparent().contains(hex)
-                ? Records.with(e, "cleanup", Records.with(e.cleanup(), "transparent", e.cleanup().transparent().stream().filter(h -> !h.equals(hex)).toList())) : e));
-        patchSettings(p);
     }
 
     // ---- placement ----
@@ -1557,7 +1513,6 @@ public final class AppState {
             result = null;
             status = null;
             selectedSide = "a";
-            editing = null;
             autoColors = null;
             emit();
         });
@@ -1632,7 +1587,6 @@ public final class AppState {
                 projectPath = path;
                 selectedSide = o.added().isEmpty() ? "a" : o.added().get(0).id();
                 autoColors = null;
-                editing = null;
                 List<String> lost = o.lost(), rebuilt = o.rebuilt(), notes = new ArrayList<>();
                 if (!lost.isEmpty()) notes.add("Couldn't read the pixel edits of " + String.join(", ", lost) + ". " + (lost.size() == 1 ? "It opened" : "They opened") + " as loaded.");
                 if (!rebuilt.isEmpty()) notes.add("Couldn't read the painting on " + String.join(", ", rebuilt) + ". Its effects were applied again.");
@@ -1705,10 +1659,10 @@ public final class AppState {
             boolean renumbered = converted != s;
             boolean reset = renumbered && (!s.removedColors().isEmpty() || !project.overrides().isEmpty());
             if (renumbered) converted = Records.with(converted, Map.of("removedColors", List.of(), "depth", clearedDepth(converted.depth())));
-            int version = renumbered ? JSON.readTree(text).path("version").asInt(Project.PROJECT_VERSION) : 0;
+            int version = renumbered ? Project.versionOf(text) : 0;
             return new Opened(false, a, added, converted, renumbered ? emptyOverrides() : project.overrides(), opened, lost, rebuilt,
                     renumbered ? s : null, reset, version, env.decoder().thumbnail(aRaw));
-        } catch (Project.ProjectException | IOException e) {
+        } catch (Project.ProjectException e) {
             throw new CompletionException(e);
         }
     }
@@ -1757,6 +1711,22 @@ public final class AppState {
         return p;
     }
 
+    /** Writes `text` to a temp file beside `target`, then moves it over: a full disk or a kill mid-write leaves the
+     *  old file whole (#262). The temp is removed if anything fails. */
+    static void writeReplacing(Path target, String text) throws IOException {
+        Path tmp = target.resolveSibling(target.getFileName() + ".tmp");
+        try {
+            Files.writeString(tmp, text, StandardCharsets.UTF_8);
+            try {
+                Files.move(tmp, target, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+            } catch (AtomicMoveNotSupportedException e) {
+                Files.move(tmp, target, StandardCopyOption.REPLACE_EXISTING);
+            }
+        } finally {
+            Files.deleteIfExists(tmp);
+        }
+    }
+
     /** Saves to the project's file, or asks where; completes once saved, cancelled or failed (ui thread). The file is
      *  built and written on the helper (#231), from the state as it was when asked: a change meanwhile stays unsaved.
      *  A project converted on open (#76 E8) first copies its old file aside, once. */
@@ -1798,7 +1768,7 @@ public final class AppState {
                 String text = Project.buildProject(new Project.ProjectFile(title, s, ov,
                         new Project.Images(new Project.ProjectImage(imgs.a().name(), imgs.a().bytes()), added), null, edits, effects));
                 if (backup != null && Files.exists(target)) kept[0] = Files.copy(target, freeName(backup));
-                Files.writeString(target, text, StandardCharsets.UTF_8);
+                writeReplacing(target, text);
                 // Named after the file it was saved as, which is what the app shows too.
                 return remember(new RecentProject(target.toString(), projectNameFrom(target.getFileName().toString()), env.scheduler().nowMs(), env.decoder().thumbnail(imgs.a().raw())));
             } catch (IOException e) {

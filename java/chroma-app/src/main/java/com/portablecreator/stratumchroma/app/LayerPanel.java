@@ -1,5 +1,6 @@
 package com.portablecreator.stratumchroma.app;
 
+import com.portablecreator.stratumchroma.core.Types;
 import com.portablecreator.stratumchroma.core.Types.AddedImage;
 import com.portablecreator.stratumchroma.services.AppState;
 import com.portablecreator.stratumchroma.services.AppState.ImageSlot;
@@ -167,9 +168,9 @@ final class LayerPanel extends VBox {
                 if (dropRow != null) {
                     dropRow.getStyleClass().remove("drop");
                     String target = (String) dropRow.getUserData();
-                    // Landing on A's row sends the layer to the back; on a layer's row, to its place.
-                    int to = target.equals("a") ? 0 : addedIndex(target);
-                    if (!target.equals(dragging)) st.moveLayer(dragging, to);
+                    // The drop line is the target row's top border, so the layer lands just above (in front of) it.
+                    Integer to = Types.dropIndex(st.settings().added().stream().map(AddedImage::id).toList(), dragging, target);
+                    if (to != null) st.moveLayer(dragging, to);
                 }
                 dragging = null;
                 dropRow = null;

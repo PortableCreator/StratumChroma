@@ -5,10 +5,10 @@
 # a small heap that gives memory back (an idle full GC in Session, shrunk in one step: -ShrinkHeapInSteps),
 # no 3D anti-aliasing.
 #   TOOLS (required): jdk-27*, javafx-jmods-27*; OPENCV_JAVA_DIR: OpenCV 5.0's Java folder.
-#   VERSION (default 0.6.0). CONSOLE=1 keeps a console (for --auto's STEP lines, #160; the Node script that read them is at tag v0.4.0).
+#   VERSION (default 0.6.1). CONSOLE=1 keeps a console (for --auto's STEP lines, #160; the Node script that read them is at tag v0.4.0).
 #   TYPE (default app-image): an installer of this OS instead, from that image: deb or rpm on Linux, dmg on
 #   macOS (StratumChroma-<VERSION>-<uname -m>.dmg), msi on Windows (needs WiX), or appimage on Linux (appimagetool, as jpackage makes none: APPIMAGETOOL,
-#   else the continuous release is downloaded; it needs the file command on PATH). The Store's MSIX is package-msix.sh.
+#   else release 1.9.1 is downloaded and its sha256 checked, as is the runtime; it needs the file command on PATH). The Store's MSIX is package-msix.sh.
 #   Installers carry the .scproj association (scproj.properties) and go to chroma-app/build/installers/,
 #   which a later run keeps (build/package is rebuilt each time).
 #   macOS: MAC_SIGN_ID (the full "Developer ID Application: Name (TEAMID)" in the login keychain) signs the .app
@@ -51,7 +51,7 @@ SIGN=(); [ "$OS" = mac ] && [ -n "${MAC_SIGN_ID:-}" ] && SIGN=(--mac-sign --mac-
 # ${A[@]+"${A[@]}"}: macOS's bash 3.2 calls an empty array unbound under set -u.
 [ "$OS" = mac ] && EXTRA+=(--mac-package-identifier com.portablecreator.stratumchroma ${SIGN[@]+"${SIGN[@]}"})
 MAIN_JAR=$(basename "$(ls "$OUT"/lib/chroma-app*.jar)")
-"$JDK/bin/jpackage" --type app-image --name StratumChroma --app-version "${VERSION:-0.6.0}" --vendor PortableCreator \
+"$JDK/bin/jpackage" --type app-image --name StratumChroma --app-version "${VERSION:-0.6.1}" --vendor PortableCreator \
   --input "$OUT/lib" --main-jar "$MAIN_JAR" --main-class com.portablecreator.stratumchroma.app.App --runtime-image "$OUT/runtime" \
   --java-options "$OPTS -Djava.library.path=\$APPDIR" "${EXTRA[@]}" --dest "$OUT"
 echo "jlink modules: $MODS"
@@ -69,29 +69,36 @@ if [ "$TYPE" = appimage ]; then
   printf '%s\n' '[Desktop Entry]' Type=Application Name=StratumChroma 'Exec=StratumChroma %f' Icon=stratumchroma \
     'Categories=Graphics;' 'MimeType=application/x-stratumchroma-project;' > "$DIR/stratumchroma.desktop"
   cp chroma-app/icons/icon.png "$DIR/stratumchroma.png"
-  TOOL=${APPIMAGETOOL:-chroma-app/build/appimagetool-x86_64.AppImage}
+  # Pinned releases, not continuous: the runtime is the first code every AppImage user runs. The version is in the
+  # cached name, so a copy from another release is never reused.
+  TOOL=${APPIMAGETOOL:-chroma-app/build/appimagetool-1.9.1-x86_64.AppImage}
   # Via .part: an HTTP error page kept at $TOOL would pass the -x test on every later run.
   # GITHUB_MIRROR: a proxy of github.com (linux-check.sh sets it to Nexus); its login from ~/.netrc.
   GH=${GITHUB_MIRROR:-https://github.com}
-  # get <file> <url>: set -e is ignored inside an a || { b && c; } list, so a failed download stops here by hand.
-  get() { curl -fsSL --netrc-optional -o "$1.part" "$2" && mv "$1.part" "$1" || { echo "download failed: $2" >&2; exit 1; }; }
-  [ -x "$TOOL" ] || { get "$TOOL" "$GH/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage"; chmod +x "$TOOL"; }
+  # get <file> <url> <sha256>: set -e is ignored inside an a || { b && c; } list, so a failed download or a wrong
+  # checksum stops here by hand. The hashes are GitHub's digests of the release assets; a mirror serves the same bytes.
+  get() { curl -fsSL --netrc-optional -o "$1.part" "$2" && echo "$3  $1.part" | sha256sum -c --quiet && mv "$1.part" "$1" \
+    || { echo "download failed or checksum mismatch: ${2##*/}" >&2; exit 1; }; }
+  # A user's own APPIMAGETOOL is taken as it is.
+  [ -x "$TOOL" ] || { get "$TOOL" "$GH/AppImage/appimagetool/releases/download/1.9.1/appimagetool-x86_64.AppImage" \
+    ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0; chmod +x "$TOOL"; }
   # The runtime too, which appimagetool would otherwise fetch from github.com itself.
-  RT=chroma-app/build/runtime-x86_64
-  [ -s "$RT" ] || get "$RT" "$GH/AppImage/type2-runtime/releases/download/continuous/runtime-x86_64"
+  RT=chroma-app/build/runtime-20251108-x86_64
+  [ -s "$RT" ] || get "$RT" "$GH/AppImage/type2-runtime/releases/download/20251108/runtime-x86_64" \
+    2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d
   # Extract-and-run: no FUSE needed, so it works in a container.
-  ARCH=x86_64 "$TOOL" --appimage-extract-and-run --runtime-file "$RT" "$DIR" "chroma-app/build/installers/StratumChroma-${VERSION:-0.6.0}-x86_64.AppImage"
+  ARCH=x86_64 "$TOOL" --appimage-extract-and-run --runtime-file "$RT" "$DIR" "chroma-app/build/installers/StratumChroma-${VERSION:-0.6.1}-x86_64.AppImage"
   ls -la chroma-app/build/installers/*.AppImage
   exit 0
 fi
 INST=(); [ "$OS" = linux ] && INST=(--linux-shortcut --linux-menu-group Graphics --linux-app-category graphics)
 [ "$OS" = mac ] && INST=(${SIGN[@]+"${SIGN[@]}"})
-"$JDK/bin/jpackage" --type "$TYPE" --name StratumChroma --app-version "${VERSION:-0.6.0}" --vendor PortableCreator \
+"$JDK/bin/jpackage" --type "$TYPE" --name StratumChroma --app-version "${VERSION:-0.6.1}" --vendor PortableCreator \
   --description "Turn images into layered, color-swapped 3D prints" --app-image "$APP" \
   --file-associations chroma-app/scproj.properties --icon chroma-app/icons/$ICON ${INST[@]+"${INST[@]}"} --dest chroma-app/build/installers
 if [ "$OS" = mac ] && [ "$TYPE" = dmg ]; then  # the architecture in the name: arm64 and x86_64 dmgs side by side
-  DMG=chroma-app/build/installers/StratumChroma-${VERSION:-0.6.0}-$(uname -m).dmg
-  mv -f "chroma-app/build/installers/StratumChroma-${VERSION:-0.6.0}.dmg" "$DMG"
+  DMG=chroma-app/build/installers/StratumChroma-${VERSION:-0.6.1}-$(uname -m).dmg
+  mv -f "chroma-app/build/installers/StratumChroma-${VERSION:-0.6.1}.dmg" "$DMG"
 fi
 ls -la chroma-app/build/installers/*."$TYPE"
 if [ "$OS" = mac ] && [ "$TYPE" = dmg ] && [ -n "${MAC_SIGN_ID:-}" ]; then

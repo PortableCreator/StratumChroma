@@ -13,8 +13,8 @@ StratumChroma is a desktop app for Windows and Linux by PortableCreator that con
 PortableCreator does not collect any personal data through StratumChroma. The app works only with the files you open and save on your own computer, and nothing is sent to us or to anyone else.
 
 - **Images you open.** When you open or drop an image, StratumChroma reads it from your computer and processes it in memory to produce a preview, an SVG and a 3D model. Images are not uploaded anywhere.
-- **Files you save.** When you save a project (`.scproj`) or export an SVG or a model (`.svg`, `.3mf`, `.stl`), the app writes the file to the location you choose. A project file contains copies of the images in it and your settings.
-- **Recent projects list.** To show your recent projects, the app keeps a small file in its own data folder on your computer. For each project it stores the file's location, the project name and a small preview thumbnail.
+- **Files you save.** When you save a project (`.scproj`) or export an SVG or a model (`.svg`, `.3mf`, `.stl`), the app writes the file to the location you choose. A project file contains copies of the images in it as you loaded them, with their file names, any pixel edits you made to them and your settings, so erasing part of an image in the editor does not remove it from the project file. When the app converts a project saved by an older version, the first save keeps a copy of the old file beside it.
+- **Recent projects list.** To show your recent projects, the app keeps a small file in its own data folder on your computer. For each project it stores the file's location, the project name and a small preview thumbnail of its first image as you loaded it.
 - **App settings.** A few choices that apply to the app rather than to a project, such as whether the first-run tour has been seen and whether the rulers are shown, are kept in your user account's preferences on your computer.
 - **No other data.** The app does not collect your name, email address, location, contacts, device identifiers, usage statistics or diagnostic data. It has no user accounts.
 

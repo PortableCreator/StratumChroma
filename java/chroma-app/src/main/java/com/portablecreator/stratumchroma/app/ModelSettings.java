@@ -36,6 +36,7 @@ import java.util.List;
 import java.util.Map;
 
 import static com.portablecreator.stratumchroma.app.Controls.unit;
+import static com.portablecreator.stratumchroma.app.Shell.colhead;
 import static com.portablecreator.stratumchroma.app.Shell.grow;
 
 /**
@@ -126,12 +127,6 @@ final class ModelSettings extends VBox {
     private static VBox group(Node... nodes) {
         VBox g = new VBox(12, nodes);
         return g;
-    }
-
-    private static Label colhead(String s) {
-        Label l = new Label(s.toUpperCase());
-        l.getStyleClass().addAll("t-column-header", "muted");
-        return l;
     }
 
     // ---- Depth (DepthStack) ----

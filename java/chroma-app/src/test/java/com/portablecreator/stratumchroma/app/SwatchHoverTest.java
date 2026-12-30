@@ -88,7 +88,7 @@ class SwatchHoverTest {
                 return null;
             });
 
-            // A row made transparent under the pointer is replaced, and its exit comes while it is out of the scene:
+            // A row removed (its ×) under the pointer is replaced, and its exit comes while it is out of the scene:
             // that still clears the focus, or Undo brings the color back and the face fades to it.
             Node[] hovered = new Node[1];
             Object[] was = new Object[1];
@@ -97,7 +97,7 @@ class SwatchHoverTest {
                 hovered[0] = scene.getRoot().lookup(".swatch-row");
                 Event.fireEvent(hovered[0], mouse(MouseEvent.MOUSE_ENTERED, MouseButton.NONE, 1, 1));
                 var focused = st.focusColor();
-                st.makeTransparent(st.result().palette.stream().filter(p -> focused.equals(p.rgb())).findFirst().orElseThrow().index());
+                st.removeColor(st.result().palette.stream().filter(p -> focused.equals(p.rgb())).findFirst().orElseThrow().index());
                 return null;
             });
             rerun(st, was);

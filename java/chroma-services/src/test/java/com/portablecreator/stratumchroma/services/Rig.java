@@ -85,6 +85,7 @@ final class Rig {
 
     /** "Files" are 4 bytes of size and then RGBA. */
     static final Decoder DECODER = (bytes, name) -> {
+        if (name.startsWith("huge")) throw new OutOfMemoryError("Java heap space"); // too large to decode (#263)
         if (bytes.length > 8 && bytes[1] == 'P' && bytes[2] == 'N' && bytes[3] == 'G') return png(bytes, name); // an edit saved by Png
         int w = ((bytes[0] & 255) << 8) | (bytes[1] & 255), h = ((bytes[2] & 255) << 8) | (bytes[3] & 255);
         if (bytes.length != 4 + w * h * 4) throw new IllegalArgumentException("Couldn't read " + name + ".");

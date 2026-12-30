@@ -29,5 +29,5 @@ if (nexus) {
         p.repositories.removeAll { !it.name.startsWith('nexus-') }
         addNexus(p.repositories, 'maven-public')
     }
-    println "Maven repositories: $nexus (NEXUS)${user ? ', signed in as NEXUS_USER' : ', anonymous'}"
+    println "Maven repositories: through Nexus${user ? ' (signed in)' : ' (anonymous)'}"
 }

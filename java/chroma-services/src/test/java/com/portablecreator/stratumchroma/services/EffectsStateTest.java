@@ -99,7 +99,8 @@ class EffectsStateTest {
         assertEquals(RED_TO_CREAM, app.effectsOf("a"));
         assertFalse(app.settings().removedColors().isEmpty());
         assertFalse(app.overrides().isEmpty());
-        app.revertEdits("a");
+        app.beginEdit("a");
+        app.commitEdit("a", null);
         assertTrue(app.settings().removedColors().isEmpty(), "dropping the effects renumbers too");
     }
 
@@ -128,7 +129,7 @@ class EffectsStateTest {
         String b = r.addB();
         app.setPlacement("merge", b);
         app.patchSettings(Map.of("contrast", 30.0, "noiseMethod", "median"));
-        app.toggleTransparent("a", List.of("#2a9d8f"));
+        app.patchCleanup("a", "transparent", List.of("#2a9d8f"));
         app.patchCleanup(b, "sharpen", 40.0);
         r.settle();
         // Last: each change above renumbers.

@@ -127,14 +127,15 @@ class EditedStateTest {
     }
 
     @Test
-    void revertEditsIsOneStep() {
+    void doneWithoutAnEditRevertsInOneStep() {
         Rig r = rig().withA();
         AppState app = r.app;
         app.beginEdit("a");
         RawImage edit = painted(app.images().a().raw());
         app.commitEdit("a", edit);
         r.pause();
-        app.revertEdits("a");
+        app.beginEdit("a");
+        app.commitEdit("a", null);
         assertNull(app.editedOf("a"));
         assertEquals(2, app.past().size());
         app.undo();
@@ -346,8 +347,10 @@ class EditedStateTest {
         r.settle();
         assertEquals(idAt(app.result(), 0.75, 0.25), idAt(app.result(), 0.25, 0.25), "the run uses the opened edit");
 
-        app.revertEdits("a");
-        app.revertEdits(b);
+        app.beginEdit("a");
+        app.commitEdit("a", null);
+        app.beginEdit(b);
+        app.commitEdit(b, null);
         r.save();
         assertTrue(Files.readString(file).contains("\"version\":2,"), "no edits left: version 2 again");
     }

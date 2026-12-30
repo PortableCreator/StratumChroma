@@ -2,6 +2,15 @@
 
 Newest first. Each merged pull request adds its user-facing change under the unreleased version; the release review dates it and copies the list into the release notes.
 
+## 0.6.1 (2026-12-30)
+
+- Opening and saving projects is safer (#262): a project with a large image (from about 15 MB) opens again instead of "It isn't a StratumChroma project"; Save writes a temporary file beside the project and then replaces it, so a full disk or a crash mid-save no longer leaves a broken file; a file with more than 8 images is refused with a message saying so; and a number too large in a saved list (removed colors, the depth order) takes its default instead of stopping the open.
+- New project right after saving could fail with an error and leave Model settings half drawn when the pointer rested on a palette row (#278).
+- Running out of memory no longer leaves the app stuck on a run that never ends (#263): it says "Ran out of memory. Try a smaller image or a lower Mesh grid." and the next change runs again. An image too large to open says so ("<name> is too large to open.") and the other files of the drop are still added.
+- Removing image A, removing a placed layer or Make primary now clears the removed colors, the color overrides and the depth order, as placing a layer does (#264). The palette is chosen again for the new images, so they used to remove or recolor other colors.
+- Dragging a layer in Layers now drops it where the line shows, just above the row under the pointer (#265). Before, a layer dragged down landed one row below the line.
+- The `--regress` release checks no longer add their test project to your recent projects or change your preferences (the tour, Rulers): they keep their own in the output folder (#269).
+
 ## 0.6.0 (2026-12-25)
 
 - In the image editor, clicking another layer (or Up / Down in Layers) now edits that image (#256). If anything changed, it first asks "Keep your edits to A before editing B?": Keep edits saves them as Done does, Discard edits drops this session's changes, Cancel stays. Before, the list ignored clicks while editing.

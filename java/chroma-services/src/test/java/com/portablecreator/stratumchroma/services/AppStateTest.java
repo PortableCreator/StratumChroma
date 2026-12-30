@@ -122,6 +122,31 @@ class AppStateTest {
     }
 
     @Test
+    void anEmitFromAListenerRunsAfterItNotInsideIt() {
+        // #278: a swatch row's mouse-exited (setFocusColor) fired while ModelSettings.build cleared its rows for New
+        // project, and the nested rebuild shortened the list the outer clear was walking.
+        Rig r = rig().withA();
+        AppState app = r.app;
+        app.setFocusColor(new Types.RGB(1, 2, 3));
+        r.dialogs.answer = "discard"; // the image is unsaved
+        int[] depth = {0}, deepest = {0}, runs = {0};
+        java.util.List<Types.RGB> seen = new java.util.ArrayList<>();
+        app.addListener(() -> {
+            deepest[0] = Math.max(deepest[0], ++depth[0]);
+            if (app.images().a() == null) {
+                runs[0]++;
+                seen.add(app.focusColor());
+                if (app.focusColor() != null) app.setFocusColor(null);
+            }
+            depth[0]--;
+        });
+        app.newProject().join();
+        assertEquals(1, deepest[0], "listeners never run inside themselves");
+        assertEquals(2, runs[0], "the emit from inside the listener runs once after it");
+        assertNull(seen.getLast(), "the second pass sees the listener's change");
+    }
+
+    @Test
     void oneQuestionAtATime() {
         Rig r = rig();
         CompletableFuture<String> held = new CompletableFuture<>();
@@ -212,7 +237,7 @@ class AppStateTest {
     void backgroundOnlyEmptiesThatImagesKeysInOneStep() {
         Rig r = rig().withA();
         AppState app = r.app;
-        app.toggleTransparent("a", List.of("#e63946"));
+        app.patchCleanup("a", "transparent", List.of("#e63946"));
         r.pause();
         app.patchCleanup("a", "backgroundOnly", true);
         assertTrue(app.settings().backgroundOnly());
@@ -223,29 +248,15 @@ class AppStateTest {
 
         // A layer's own list, the same way.
         String b = r.addB();
-        app.toggleTransparent(b, List.of("#111111"));
+        app.patchCleanup(b, "transparent", List.of("#111111"));
         r.pause();
         app.patchCleanup(b, Map.of("backgroundOnly", true, "detail", 10.0));
         assertTrue(Types.cleanupOf(app.settings(), b).transparent().isEmpty());
         assertEquals(10, Types.cleanupOf(app.settings(), b).detail());
         // Setting it to what it is keeps the keys.
-        app.toggleTransparent(b, List.of("#111111"));
+        app.patchCleanup(b, "transparent", List.of("#111111"));
         app.patchCleanup(b, "backgroundOnly", true);
         assertEquals(List.of("#111111"), Types.cleanupOf(app.settings(), b).transparent());
-    }
-
-    @Test
-    void toggleTransparentAddsAllOrDropsAll() {
-        Rig r = rig().withA();
-        AppState app = r.app;
-        app.toggleTransparent("a", List.of("#aaaaaa"));
-        app.toggleTransparent("a", List.of("#aaaaaa", "#bbbbbb")); // not all clear yet: all go clear
-        assertEquals(List.of("#aaaaaa", "#bbbbbb"), app.settings().transparent());
-        app.toggleTransparent("a", List.of("#aaaaaa", "#bbbbbb"));
-        assertEquals(List.of(), app.settings().transparent());
-        app.toggleTransparent("a", List.of("#cccccc"));
-        app.restoreTransparent("#cccccc");
-        assertEquals(List.of(), app.settings().transparent());
     }
 
     @Test
@@ -274,13 +285,11 @@ class AppStateTest {
         app.patchCleanup("a", "detail", 20.0);
         app.patchCleanup(b, "detail", 70.0);
         AppState.ImageSlot a = app.images().a(), bs = AppState.layerSlot(app.images(), b);
-        app.editImage(b);
         app.makePrimary(b);
         assertSame(bs, app.images().a());
         assertSame(a, AppState.layerSlot(app.images(), b));
         assertEquals(70, app.settings().detail());
         assertEquals(20, Types.cleanupOf(app.settings(), b).detail());
-        assertEquals("a", app.editing(), "the panel follows the image");
         assertTrue(app.past().isEmpty(), "images changed: history cleared");
     }
 
@@ -306,6 +315,70 @@ class AppStateTest {
         app.removeImage("a");
         assertNull(app.images().a());
         assertNull(app.result());
+    }
+
+    /** a removal, an override and a depth order, all cluster ids of the palette now shown */
+    private static void markPalette(Rig r) {
+        AppState app = r.app;
+        app.patchSettings("maxColors", 3);
+        app.setDepthEnabled(true);
+        r.settle();
+        app.removeColor(nonBaseIndex(app, 0));
+        app.overrideColor(nonBaseIndex(app, 1), "#123456");
+        r.settle();
+        app.reorderBand(0, 1);
+        r.settle();
+        assertFalse(app.settings().removedColors().isEmpty());
+        assertFalse(app.overrides().isEmpty());
+        assertFalse(app.settings().depth().order().isEmpty());
+    }
+
+    private static void assertPaletteCleared(AppState app, String what) {
+        assertTrue(app.settings().removedColors().isEmpty(), what + ": removals");
+        assertTrue(app.overrides().isEmpty(), what + ": overrides");
+        assertTrue(app.settings().depth().order().isEmpty(), what + ": depth order");
+        assertTrue(app.past().isEmpty(), what + ": history");
+    }
+
+    // #264: each renumbers the clusters, so ids of the old palette would remove and recolor others.
+    @Test
+    void removingAClearsRemovalsAndOverrides() {
+        Rig r = rig().withA();
+        r.addB();
+        markPalette(r);
+        r.app.removeImage("a");
+        assertPaletteCleared(r.app, "removing A");
+    }
+
+    @Test
+    void removingAPlacedLayerClearsRemovalsAndOverrides() {
+        Rig r = rig().withA();
+        String b = r.addB();
+        r.app.setPlacement("merge", b);
+        r.settle();
+        markPalette(r);
+        r.app.removeImage(b);
+        assertPaletteCleared(r.app, "removing a placed layer");
+    }
+
+    @Test
+    void makePrimaryClearsRemovalsAndOverrides() {
+        Rig r = rig().withA();
+        String b = r.addB();
+        markPalette(r);
+        r.app.makePrimary(b);
+        assertPaletteCleared(r.app, "make primary");
+    }
+
+    @Test
+    void removingAnUnplacedLayerKeepsRemovals() {
+        Rig r = rig().withA();
+        String b = r.addB();
+        markPalette(r);
+        r.app.removeImage(b);
+        assertFalse(r.app.settings().removedColors().isEmpty());
+        assertFalse(r.app.overrides().isEmpty());
+        assertFalse(r.app.settings().depth().order().isEmpty());
     }
 
     @Test
@@ -458,6 +531,50 @@ class AppStateTest {
         r.await(open);
         assertEquals("a", app.editingKey(), "the editor's strokes are not thrown away");
         assertEquals("warning", app.status().kind());
+    }
+
+    @Test
+    void aFileTooLargeToDecodeLeavesTheRestOfTheDrop() throws Exception {
+        Rig r = rig();
+        AppState app = r.app;
+        Path huge = Files.write(dir.resolve("huge.png"), Rig.B), a = Files.write(dir.resolve("a.png"), Rig.A);
+        r.await(app.importFiles(List.of(huge, a)));
+        assertEquals("a.png", app.images().a().name(), "the other file still lands (#263)");
+        assertEquals(0, app.images().added().size());
+        assertEquals(new AppState.Status("danger", "huge.png is too large to open."), app.status(), "said after the rest landed");
+        assertFalse(app.busy());
+        r.settle();
+        r.await(app.importFiles(List.of(a, huge)));
+        assertEquals(1, app.images().added().size());
+        assertEquals(new AppState.Status("danger", "huge.png is too large to open."), app.status());
+        app.importFromBytes(Rig.B, "huge.png", null);
+        assertEquals(new AppState.Status("danger", "huge.png is too large to open."), app.status());
+    }
+
+    @Test
+    void aRunOutOfMemoryEndsAndSaysSo() {
+        Rig r = rig().withA();
+        AppState app = r.app;
+        app.patchSettings("mode", "3d");
+        r.settle();
+        app.modelStage = (res, s) -> { throw new OutOfMemoryError("Java heap space"); };
+        CompletableFuture<Void> f = app.renderModel();
+        r.settle();
+        assertTrue(f.isDone(), "the waiter is released (#263)");
+        assertFalse(app.running());
+        assertEquals(AppState.OUT_OF_MEMORY, app.status().text());
+        // A run that builds the model (Auto-render, output open) ends too.
+        app.setAutoRender(true);
+        app.generate();
+        r.settle();
+        app.patchSettings("maxColors", 3);
+        r.settle();
+        assertFalse(app.running());
+        assertEquals(AppState.OUT_OF_MEMORY, app.status().text());
+        app.modelStage = com.portablecreator.stratumchroma.core.Pipeline::buildModel;
+        app.patchSettings("maxColors", 4);
+        r.settle();
+        assertNotNull(app.model(), "the next run works");
     }
 
     @Test

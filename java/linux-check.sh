@@ -49,7 +49,7 @@ if [ -n "$NEXUS" ]; then
   rm -f /etc/apt/sources.list.d/*; : > /etc/apt/sources.list
   printf 'Types: deb\nURIs: %s/noble/\nSuites: noble noble-updates noble-security\nComponents: main universe\nSigned-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg\n' "$R" \
     > /etc/apt/sources.list.d/nexus.sources
-  echo "downloads through $NEXUS${NEXUS_USER:+ as $NEXUS_USER}"
+  echo "downloads through Nexus${NEXUS_USER:+ (signed in)}"
 fi
 export GITHUB_MIRROR
 step apt
@@ -61,12 +61,15 @@ apt_all || { grep -E "^E:" /tmp/apt.log | tail -3; echo "apt failed; again in 60
   || { grep -E "^E:" /tmp/apt.log | tail -5; echo "apt failed twice: stopping"; exit 1; }
 step tools
 mkdir -p /tools && cd /tools
-# A failed download stops here: everything after needs these.
-get() { curl -fsSL --netrc-optional --retry 3 -o "$1" "$2" || { echo "download failed: $2"; exit 1; }; }
+# get <file> <url> <sha256>: a failed download or a wrong checksum stops here: everything after needs these. The
+# hashes are the vendors' own (Adoptium's .sha256.txt, Gluon's .sha256); a mirror serves the same bytes.
+get() { curl -fsSL --netrc-optional --retry 3 -o "$1" "$2" || { echo "download failed: ${2##*/}"; exit 1; }
+  echo "$3  $1" | sha256sum -c --quiet || { echo "checksum mismatch: ${2##*/}"; exit 1; }; }
 # One JDK build, not Adoptium's latest, so every run gets the same one.
-get jdk.tgz "$GITHUB_MIRROR/adoptium/temurin27-binaries/releases/download/jdk-27.0.1.1%2B4/OpenJDK27U-jdk_x64_linux_hotspot_27.0.1.1_4.tar.gz" && mkdir jdk-27 && tar xzf jdk.tgz -C jdk-27 --strip-components=1
-get jm.zip "$FX/openjfx-27.0.1_linux-x64_bin-jmods.zip" && unzip -q jm.zip
-get sdk.zip "$FX/openjfx-27.0.1_linux-x64_bin-sdk.zip" && unzip -q sdk.zip
+get jdk.tgz "$GITHUB_MIRROR/adoptium/temurin27-binaries/releases/download/jdk-27.0.1.1%2B4/OpenJDK27U-jdk_x64_linux_hotspot_27.0.1.1_4.tar.gz" \
+  005e57ee860978acfeeff1be2b30f770664fe2b941e9b803c61c76992086d107 && mkdir jdk-27 && tar xzf jdk.tgz -C jdk-27 --strip-components=1
+get jm.zip "$FX/openjfx-27.0.1_linux-x64_bin-jmods.zip" 323ceb45b938485f6921d7c31c994cc649adb1f75b16192580ff84a3119694ba && unzip -q jm.zip
+get sdk.zip "$FX/openjfx-27.0.1_linux-x64_bin-sdk.zip" 732d816289e31fd59c612a0d4d6f1a5fc2749f1567d584f18b6b15e6636d9e38 && unzip -q sdk.zip
 ls /tools; /tools/jdk-27/bin/java -version 2>&1 | head -1
 step clone
 git config --global --add safe.directory "*" && git clone -q "$SRC" /work && cd /work && git log --oneline -1

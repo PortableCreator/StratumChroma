@@ -12,7 +12,7 @@ A short guided tour (#62): one step at a time, a dimmed window with a cut-out ov
 - Focus moves into the callout (onto Next) when it opens and on every step, and goes back to where it was when the tour ends.
 - On a step change the cut-out glides from the last target to the next over `motion-move` (150ms ease-out, #235); the callout goes straight to its new place. At once under reduced motion.
 - Esc skips; ← and → step back and on. Tab stays free: the callout is not a focus trap.
-- Targets are found by `data-tour="…"` attributes, never class names. A step whose target is not on screen (no image yet, an image row in Edit mode, the model column closed) is skipped. Each step scrolls its target into view.
+- Targets are found by `data-tour="…"` attributes, never class names. A step whose target is not on screen (no image yet, the image editor open, the output row closed) is skipped. Each step scrolls its target into view.
 - The first step offers **Use a sample image** while no image is loaded, so the image steps have something to point at; the sample is the app icon in flat colors (`java/chroma-app/icons/sample.svg`: eleven solid colors, no gradients or shading, so it reduces cleanly), never a user's or a ChessKids image.
 - Finishing or skipping is remembered (the app's preferences), so the tour does not come back until **Take the tour** starts it.
 

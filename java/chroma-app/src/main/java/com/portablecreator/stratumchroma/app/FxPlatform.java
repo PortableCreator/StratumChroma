@@ -26,7 +26,11 @@ import java.util.function.Supplier;
  */
 final class FxPlatform implements Dialogs, Decoder, Prefs {
     private final Supplier<Window> window;
-    private final java.util.prefs.Preferences prefs = java.util.prefs.Preferences.userNodeForPackage(FxPlatform.class);
+    /** The user's preferences, or null while isolated: then they live in `memory`. */
+    private final java.util.prefs.Preferences prefs;
+    private final java.util.Map<String, String> memory = new java.util.concurrent.ConcurrentHashMap<>();
+    /** null for the user's own folder (userData()) */
+    private final Path isolated;
     private Path lastFolder;
     /** For --regress: what the pickers return and the questions answer, in order; empty means ask the user. */
     final java.util.ArrayDeque<Path> scriptedPaths = new java.util.ArrayDeque<>();
@@ -34,12 +38,21 @@ final class FxPlatform implements Dialogs, Decoder, Prefs {
     /** How many questions have been asked, scripted or not. */
     int asked;
 
-    FxPlatform(Supplier<Window> window) { this.window = window; }
+    FxPlatform(Supplier<Window> window) { this(window, null); }
+
+    /** With `isolated` set (--regress, #269) recent.json goes there and the preferences stay in memory: the user's are never touched. */
+    FxPlatform(Supplier<Window> window, Path isolated) {
+        this.window = window;
+        this.isolated = isolated;
+        this.prefs = isolated == null ? userPrefs() : null;
+    }
+
+    static java.util.prefs.Preferences userPrefs() { return java.util.prefs.Preferences.userNodeForPackage(FxPlatform.class); }
 
     AppState.Seams seams() {
         Executor ui = Platform::runLater;
         return new AppState.Seams(ui, Executors.newSingleThreadExecutor(r -> daemon(r, "pipeline")), Executors.newSingleThreadExecutor(r -> daemon(r, "helper")),
-                Scheduler.system(), this, this, this, userData(), App.VERSION);
+                Scheduler.system(), this, this, this, isolated != null ? isolated : userData(), App.VERSION);
     }
 
     private static Thread daemon(Runnable r, String name) {
@@ -159,10 +172,13 @@ final class FxPlatform implements Dialogs, Decoder, Prefs {
 
     // ---- Prefs ----
 
-    @Override public String get(String key) { return prefs.get(key, null); }
+    @Override public String get(String key) { return prefs == null ? memory.get(key) : prefs.get(key, null); }
 
     @Override public void put(String key, String value) {
-        if (value == null) prefs.remove(key);
+        if (prefs == null) {
+            if (value == null) memory.remove(key);
+            else memory.put(key, value);
+        } else if (value == null) prefs.remove(key);
         else prefs.put(key, value);
     }
 }
