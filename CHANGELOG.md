@@ -2,6 +2,10 @@
 
 Newest first. Each merged pull request adds its user-facing change under the unreleased version; the release review dates it and copies the list into the release notes.
 
+## Unreleased
+
+- StratumChroma is open source under the Apache License 2.0, at https://github.com/PortableCreator/StratumChroma, whose Releases page has the Windows MSI and the Linux packages. The app's folder holds `LICENSE`, `NOTICE` and `THIRD-PARTY-NOTICES.md` (OpenCV, Jackson, JavaFX, the Java runtime, earcut and three.js).
+
 ## 0.6.1 (2026-12-30)
 
 - Opening and saving projects is safer (#262): a project with a large image (from about 15 MB) opens again instead of "It isn't a StratumChroma project"; Save writes a temporary file beside the project and then replaces it, so a full disk or a crash mid-save no longer leaves a broken file; a file with more than 8 images is refused with a message saying so; and a number too large in a saved list (removed colors, the depth order) takes its default instead of stopping the open.

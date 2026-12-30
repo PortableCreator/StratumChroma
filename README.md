@@ -9,6 +9,11 @@ Windows and Linux desktop. From 0.5.0 the app is Java 27 + JavaFX 27 (`java/`);
 the Electron build it replaces (0.4.x) is at tag `v0.4.0`. macOS follows in
 0.7.0 (#200).
 
+Source: https://github.com/PortableCreator/StratumChroma (Apache License 2.0).
+Downloads are on its [Releases](https://github.com/PortableCreator/StratumChroma/releases)
+page and in the [Microsoft Store](https://apps.microsoft.com/detail/9PKN94RJB7VN).
+Website: https://portablecreator.github.io/stratumchroma
+
 ![StratumChroma: a logo layered on the sample image, with its 3D model](docs/screenshot.png)
 
 ## What it does
@@ -105,11 +110,12 @@ Properties'.
 
 | OS | Package | Where |
 |---|---|---|
-| Windows | MSIX | the Microsoft Store |
-| Linux | `.deb` (Debian, Ubuntu), `.rpm` (Fedora, openSUSE), `.AppImage` (any distribution, no install) | GitHub Releases |
+| Windows | MSIX (automatic updates) | the [Microsoft Store](https://apps.microsoft.com/detail/9PKN94RJB7VN) |
+| Windows | `.msi` | [GitHub Releases](https://github.com/PortableCreator/StratumChroma/releases) |
+| Linux | `.deb` (Debian, Ubuntu), `.rpm` (Fedora, openSUSE), `.AppImage` (any distribution, no install) | [GitHub Releases](https://github.com/PortableCreator/StratumChroma/releases) |
 | macOS | signed `.dmg` | from 0.7.0 (#200) |
 
-The MSIX, deb and rpm register `.scproj` projects, so they open by double-click.
+The MSIX, MSI, deb and rpm register `.scproj` projects, so they open by double-click.
 The AppImage runs without installing, so it registers nothing unless a tool
 such as AppImageLauncher integrates it.
 
@@ -135,7 +141,7 @@ chroma-app/package-msix.sh      # the Store's MSIX (Windows SDK)
 and `javafx-sdk-27*` (required); every Gradle call needs `OPENCV_JAVA_DIR`.
 jpackage cannot cross-build, so each OS makes its own packages. The packaged
 app checks itself with `StratumChroma --regress <outdir> ChessKids.png
-Icon.jpg image_f767ce15.jpg` (59 checks): Electron 0.4.0's release checks, the
+Icon.jpg image_f767ce15.jpg` (60 checks): Electron 0.4.0's release checks, the
 Alt eyedropper, the image editor, switching layers while editing and every
 tour step.
 
@@ -196,4 +202,10 @@ This is a draft. Deliberately unfinished:
 - **Mesh** — outlines are smoothed to 45° at most: curves are short straight
   runs rather than true arcs. Raise the Mesh grid to make those runs finer.
 
-What changed in each version is in `CHANGELOG.md`. What comes next: 0.6.1, 0.7.0 Lithophanes and 0.8.0. `docs/issues/` keeps the original write-ups.
+What changed in each version is in `CHANGELOG.md`. What comes next: 0.7.0 Lithophanes, then 0.8.0. `docs/issues/` keeps the original write-ups.
+
+## License
+
+Apache License 2.0: see `LICENSE` and `NOTICE`. The installers also bundle
+OpenCV, Jackson, JavaFX and a Java runtime, each under its own license; see
+`THIRD-PARTY-NOTICES.md`.

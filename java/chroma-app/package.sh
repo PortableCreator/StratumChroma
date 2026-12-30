@@ -51,6 +51,7 @@ SIGN=(); [ "$OS" = mac ] && [ -n "${MAC_SIGN_ID:-}" ] && SIGN=(--mac-sign --mac-
 # ${A[@]+"${A[@]}"}: macOS's bash 3.2 calls an empty array unbound under set -u.
 [ "$OS" = mac ] && EXTRA+=(--mac-package-identifier com.portablecreator.stratumchroma ${SIGN[@]+"${SIGN[@]}"})
 MAIN_JAR=$(basename "$(ls "$OUT"/lib/chroma-app*.jar)")
+cp ../LICENSE ../NOTICE ../THIRD-PARTY-NOTICES.md "$OUT/lib/"  # into the app's app/ folder, beside the jars they cover
 "$JDK/bin/jpackage" --type app-image --name StratumChroma --app-version "${VERSION:-0.6.1}" --vendor PortableCreator \
   --input "$OUT/lib" --main-jar "$MAIN_JAR" --main-class com.portablecreator.stratumchroma.app.App --runtime-image "$OUT/runtime" \
   --java-options "$OPTS -Djava.library.path=\$APPDIR" "${EXTRA[@]}" --dest "$OUT"
